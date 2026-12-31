@@ -26,7 +26,7 @@ COPY backends ./backends
 COPY tools ./tools
 COPY contracts ./contracts
 COPY ui ./ui
-COPY vision_base ./vision_base
+COPY sensecraft_showcase ./sensecraft_showcase
 COPY pyproject.toml ./pyproject.toml
 
 CMD ["python3", "ui/server.py", "--board", "/app/config.yaml", "--mqtt", "127.0.0.1"]

@@ -14,7 +14,7 @@ Cross-accelerator 2-stage edge violence detection reference application for **Ro
 | `violence_core/` | Multi-person proximity interaction filter, sliding-window debouncer, 1 Hz payload builder, and MQTT publisher (pure Python) |
 | `backends/` | Single-threaded frame reader (`sources.py`), Stage-1 YOLO detector (`onnx_yolo`, `rknn_yolo`, `trt_yolo`), and Stage-2 8-frame clip classifier (`onnx_clip`, `rknn_clip`, `trt_clip`) |
 | `ui/` | SenseCraft Web Showcase runner (`server.py` + `manifest.json`) with live overlay and RTSP configuration |
-| `vision_base/` | Lightweight SenseCraft Web Showcase UI server (`zh` / `en`) |
+| `sensecraft_showcase/` | Lightweight SenseCraft Web Showcase UI server (`zh` / `en`) |
 | `boards/` | Reference board configs and Docker Compose files (`rk3576`, `rk3588`, `orin-nx`) |
 | `tools/` | Dataset preparation, Stage-1/Stage-2 training, static ONNX/RKNN export, and headless CLI runner |
 | `tests/` | Contract, proximity gate, debouncer, clip preprocessing, MQTT publisher, and RTSP tests |

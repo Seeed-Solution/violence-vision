@@ -1,0 +1,141 @@
+name: solution-gate
+
+# Enforce vision-base static hygiene (`check_solution_repo.py`) with a monotonic
+# count-based baseline and a pinned, SHA256-verified checker executed outside
+# the candidate workspace.
+#
+# GitHub Repository Settings prerequisite (enabled by admin upon first merge):
+#   - Branch protection on `main`
+#   - Required status check: `solution-gate`
+#   - Require branches to be up to date / merge_group enabled
+#   - Require review from Code Owners (.github/CODEOWNERS covers workflow, pin, baseline)
+#   - Dismiss stale pull request approvals when new commits are pushed
+on:
+  push:
+    branches: [main]
+  pull_request:
+  merge_group:
+
+jobs:
+  solution-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: astral-sh/setup-uv@v6
+      - name: Run pinned check_solution_repo.py in isolated environment
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MG_BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          REPO_ID: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          case "$EVENT_NAME" in
+            pull_request) BASE_SHA="$PR_BASE_SHA" ;;
+            merge_group)  BASE_SHA="$MG_BASE_SHA" ;;
+            push)         BASE_SHA="$PUSH_BEFORE_SHA" ;;
+            *)            echo "FAIL: unsupported event $EVENT_NAME" >&2; exit 1 ;;
+          esac
+
+          if ! printf '%s' "$BASE_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "FAIL: invalid BASE_SHA '$BASE_SHA' (fail-closed)" >&2
+            exit 1
+          fi
+          if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "FAIL: all-zero BASE_SHA rejected (fail-closed)" >&2
+            exit 1
+          fi
+
+          git fetch --no-tags --depth=2 origin "$BASE_SHA" || {
+            echo "FAIL: git fetch of BASE_SHA $BASE_SHA failed (fail-closed)" >&2
+            exit 1
+          }
+
+          TRUSTED_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/solution-gate-trusted.XXXXXX")"
+          trap 'chmod -R u+w "$TRUSTED_DIR" 2>/dev/null || true; rm -rf "$TRUSTED_DIR"' EXIT
+
+          HAS_BASE_PIN=0
+          HAS_BASE_BASELINE=0
+          git cat-file -e "${BASE_SHA}:.github/solution-gate-pin.json" 2>/dev/null && HAS_BASE_PIN=1 || true
+          git cat-file -e "${BASE_SHA}:.solution-gate-baseline.json" 2>/dev/null && HAS_BASE_BASELINE=1 || true
+
+          BOOTSTRAP_MODE=0
+          if [ "$HAS_BASE_PIN" -eq 1 ] && [ "$HAS_BASE_BASELINE" -eq 1 ]; then
+            git show "${BASE_SHA}:.github/solution-gate-pin.json" > "$TRUSTED_DIR/pin.json"
+            git show "${BASE_SHA}:.solution-gate-baseline.json" > "$TRUSTED_DIR/base-baseline.json"
+          elif [ "$HAS_BASE_PIN" -eq 0 ] && [ "$HAS_BASE_BASELINE" -eq 0 ]; then
+            # Bootstrap switch condition: ONLY permitted when BASE_SHA is the single-commit
+            # orphan v0.1.0-baseline (zero parents) and this reviewed PR introduces both files.
+            PARENT_COUNT="$(git rev-list --parents -n 1 "$BASE_SHA" | wc -w)"
+            if [ "$PARENT_COUNT" -ne 1 ]; then
+              echo "FAIL: missing trusted pin/baseline on non-root BASE_SHA $BASE_SHA (fail-closed)" >&2
+              exit 1
+            fi
+            if [ ! -f .github/solution-gate-pin.json ] || [ ! -f .solution-gate-baseline.json ]; then
+              echo "FAIL: bootstrap PR must provide both .github/solution-gate-pin.json and .solution-gate-baseline.json" >&2
+              exit 1
+            fi
+            cp .github/solution-gate-pin.json "$TRUSTED_DIR/pin.json"
+            BOOTSTRAP_MODE=1
+          else
+            echo "FAIL: partial base gate state (pin=$HAS_BASE_PIN, baseline=$HAS_BASE_BASELINE) — fail-closed" >&2
+            exit 1
+          fi
+
+          # Parse trusted pin metadata outside candidate repo
+          eval "$(python3 - "$TRUSTED_DIR/pin.json" <<'PY'
+          import json, re, shlex, sys
+          pin = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert pin.get("schema_version") == 1, "invalid pin schema_version"
+          repo = pin["checker_repo"]
+          path = pin["checker_path"]
+          sha = pin["checker_commit_sha"]
+          sha256 = pin["checker_sha256"]
+          scope = pin.get("scope", "code-only")
+          pyver = pin.get("python_version", "3.11")
+          deps = pin.get("runtime_dependencies") or ["pyyaml==6.0.2"]
+          assert re.fullmatch(r"[0-9a-f]{40}", sha) and sha != "0" * 40, f"invalid commit sha: {sha!r}"
+          assert re.fullmatch(r"[0-9a-f]{64}", sha256), f"invalid sha256: {sha256!r}"
+          assert scope in ("full", "code-only"), f"invalid scope: {scope!r}"
+          print(f"CHECKER_REPO={shlex.quote(repo)}")
+          print(f"CHECKER_PATH={shlex.quote(path)}")
+          print(f"CHECKER_SHA={shlex.quote(sha)}")
+          print(f"CHECKER_SHA256={shlex.quote(sha256)}")
+          print(f"CHECKER_SCOPE={shlex.quote(scope)}")
+          print(f"PY_VER={shlex.quote(pyver)}")
+          print(f"DEP_SPEC={shlex.quote(deps[0])}")
+          PY
+          )"
+
+          RAW_BASE="${CHECKER_RAW_BASE_URL:-https://raw.githubusercontent.com}"
+          RAW_URL="${RAW_BASE}/${CHECKER_REPO}/${CHECKER_SHA}/${CHECKER_PATH}"
+          curl --fail --silent --show-error --location "$RAW_URL" -o "$TRUSTED_DIR/check_solution_repo.py" || {
+            echo "FAIL: failed to download checker from $RAW_URL (fail-closed)" >&2
+            exit 1
+          }
+          printf '%s  %s\n' "$CHECKER_SHA256" "$TRUSTED_DIR/check_solution_repo.py" | sha256sum -c - || {
+            echo "FAIL: checker SHA256 verification failed (fail-closed)" >&2
+            exit 1
+          }
+          chmod -R a-w "$TRUSTED_DIR"
+
+          if [ ! -f "$GITHUB_WORKSPACE/.solution-gate-baseline.json" ]; then
+            echo "FAIL: candidate missing .solution-gate-baseline.json (fail-closed)" >&2
+            exit 1
+          fi
+
+          EXTRA_ARGS=()
+          if [ "$BOOTSTRAP_MODE" -eq 0 ]; then
+            EXTRA_ARGS+=(--base-baseline "$TRUSTED_DIR/base-baseline.json")
+          fi
+
+          uv run --isolated --no-project --python "$PY_VER" --with "$DEP_SPEC" \
+            python "$TRUSTED_DIR/check_solution_repo.py" \
+            --scope "$CHECKER_SCOPE" \
+            --repo-id "$REPO_ID" \
+            --baseline "$GITHUB_WORKSPACE/.solution-gate-baseline.json" \
+            "${EXTRA_ARGS[@]}" \
+            "$GITHUB_WORKSPACE"

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "rule": "capture",
+      "path": "backends/sources.py",
+      "symbol": "VideoCapture",
+      "max_count": 1
+    }
+  ]
+}

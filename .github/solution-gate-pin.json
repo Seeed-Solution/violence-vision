@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "checker_repo": "suharvest/sensecraft-solutions",
+  "checker_path": "skills/extend-vision-solution/scripts/check_solution_repo.py",
+  "checker_commit_sha": "fbe397aa62f58d5f567002b8b683c1f99f0308b2",
+  "checker_commit_note": "Upstream merged suharvest/sensecraft-solutions#374 (PR-A) commit SHA.",
+  "checker_sha256": "5b07248f444a25b63a0f8eac61cf64dea6e48e9acc5dd7cafbdcdd71de9bc32d",
+  "scope": "code-only",
+  "python_version": "3.11",
+  "runtime_dependencies": [
+    "pyyaml==6.0.2"
+  ],
+  "bootstrap_mode_switch": {
+    "bootstrap_base_tag": "v0.1.0-baseline",
+    "rule": "Bootstrap mode is permitted ONLY when BASE_SHA is the single-commit orphan v0.1.0-baseline lacking both pin and baseline. For every subsequent PR on main, pin and baseline MUST be read from trusted BASE_SHA and missing files fail closed."
+  }
+}
