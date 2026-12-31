@@ -16,7 +16,7 @@ import pytest
 from backends.sources import iter_frames, redact_source_url, validate_rtsp_url
 import ui.server as ui_server
 from violence_core import BatchPublisher, DetectionBox, ViolenceAnalyzer, build_payload
-from vision_base.showcase.server import ShowcaseEngine, make_handler
+from sensecraft_showcase.server import OverlayBox, ShowcaseEngine, make_handler
 
 
 class _FakeMqttClient:
@@ -269,13 +269,15 @@ def test_empty_source_boot_and_rtsp_transition(tmp_path, monkeypatch):
     assert sources == {}
 
     processed = threading.Event()
+    stop_gen = threading.Event()
     seen_sources: list[str] = []
 
     def _frame_iter(src: str):
         seen_sources.append(src)
+        if stop_gen.is_set():
+            return
         yield np.zeros((32, 32, 3), dtype=np.uint8), 1.0
-        while True:
-            threading.Event().wait(0.05)
+        while not stop_gen.wait(0.05):
             yield np.zeros((32, 32, 3), dtype=np.uint8), 1.2
 
     def _step(_frame, _ts, _reset):
@@ -366,5 +368,265 @@ def test_empty_source_boot_and_rtsp_transition(tmp_path, monkeypatch):
         assert clear_body["waiting_for_source"] is True
         assert not state_file.exists()
     finally:
+        stop_gen.set()
+        engine.stop()
         srv.shutdown()
         srv.server_close()
+        loop_thread.join(timeout=2.0)
+        http_thread.join(timeout=2.0)
+        assert not loop_thread.is_alive(), "background frame loop thread leaked"
+        assert not http_thread.is_alive(), "HTTP server thread leaked"
+
+
+def _make_stub_violence_step():
+    class _StubDetector:
+        def detect(self, _frame):
+            return [DetectionBox(0, "person", 0.91, 10.0, 10.0, 40.0, 60.0)]
+
+    cfg = {
+        "device_id": "stub-rk3576",
+        "stream_id": "bus-01",
+        "analyzer": {"window_size": 3, "min_hits": 1, "require_close_interaction": False},
+    }
+    return ui_server._build_step_fn(cfg, _StubDetector(), clip_clf=None, publisher=None)
+
+
+def test_http_contract_with_samples_and_frame_503_to_200(tmp_path, monkeypatch):
+    """Startup matrix Case 1 (violence :8081): explicit samples/, endpoints, 503->200 frame."""
+    import numpy as np
+
+    samples_dir = tmp_path / "samples"
+    samples_dir.mkdir()
+    (samples_dir / "demo_clip.mp4").write_bytes(b"stub-mp4")
+    state_file = tmp_path / "state" / "rtsp_source.json"
+    monkeypatch.setattr(ui_server, "ROOT", tmp_path)
+    monkeypatch.delenv("RTSP_URL", raising=False)
+    monkeypatch.setenv("RTSP_STATE_PATH", str(state_file))
+
+    sources = ui_server._resolve_sources(None)
+    assert list(sources.keys()) == ["demo_clip"]
+
+    release_frame = threading.Event()
+    frame_done = threading.Event()
+    stop_gen = threading.Event()
+
+    def _stub_frames(_src: str):
+        release_frame.wait(timeout=5.0)
+        if stop_gen.is_set():
+            return
+        yield np.full((64, 64, 3), 90, dtype=np.uint8), 1.0
+        frame_done.set()
+        while not stop_gen.wait(0.05):
+            yield np.full((64, 64, 3), 90, dtype=np.uint8), 1.2
+
+    manifest = json.loads((Path(__file__).resolve().parents[1] / "ui" / "manifest.json").read_text(encoding="utf-8"))
+    engine = ShowcaseEngine(
+        manifest=manifest,
+        sources=sources,
+        frame_iter_fn=_stub_frames,
+        step_fn=_make_stub_violence_step(),
+        backend_label="STUB · 2-Stage",
+        fps=10.0,
+        on_rtsp_update=ui_server._save_persisted_rtsp,
+    )
+    loop_thread = threading.Thread(target=engine.run_loop, daemon=True)
+    loop_thread.start()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine))
+    port = srv.server_address[1]
+    http_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    http_thread.start()
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/") as resp:
+            assert resp.status == 200
+            assert b"html" in resp.read().lower()
+        with urlopen(f"http://127.0.0.1:{port}/tokens.css") as resp:
+            assert resp.status == 200
+            assert b"--" in resp.read()
+        with urlopen(f"http://127.0.0.1:{port}/api/manifest") as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["title"] == manifest["title"]
+        with urlopen(f"http://127.0.0.1:{port}/api/state") as resp:
+            assert resp.status == 200
+            st0 = json.loads(resp.read().decode("utf-8"))
+            assert st0["active_source"] == "demo_clip"
+            assert st0["waiting_for_source"] is False
+
+        with pytest.raises(HTTPError) as exc_info:
+            urlopen(f"http://127.0.0.1:{port}/api/frame.jpg")
+        assert exc_info.value.code == 503
+
+        release_frame.set()
+        assert frame_done.wait(timeout=3.0)
+        jpg_bytes = b""
+        for _ in range(40):
+            try:
+                with urlopen(f"http://127.0.0.1:{port}/api/frame.jpg") as resp:
+                    assert resp.status == 200
+                    jpg_bytes = resp.read()
+                    break
+            except HTTPError as err:
+                assert err.code == 503
+                threading.Event().wait(0.05)
+        assert jpg_bytes.startswith(b"\xff\xd8")
+
+        secret_url = "rtsp://ops:ContractPass2@192.0.2.41:554/stream"  # synthetic test credentials
+        req = Request(
+            f"http://127.0.0.1:{port}/api/rtsp",
+            data=json.dumps({"url": secret_url}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        assert body["ok"] is True
+        assert body["active_source"] == "rtsp"
+        assert "ContractPass2" not in json.dumps(body)
+        assert body["rtsp_url_redacted"] == "rtsp://***@192.0.2.41:554/stream"
+    finally:
+        stop_gen.set()
+        release_frame.set()
+        engine.stop()
+        srv.shutdown()
+        srv.server_close()
+        loop_thread.join(timeout=2.0)
+        http_thread.join(timeout=2.0)
+        assert not loop_thread.is_alive(), "background frame loop thread leaked"
+        assert not http_thread.is_alive(), "HTTP server thread leaked"
+
+
+def test_http_contract_missing_samples_with_rtsp_url(tmp_path, monkeypatch):
+    """Startup matrix Case 2 (violence :8081): missing samples/ + RTSP_URL switches to rtsp."""
+    import numpy as np
+
+    state_file = tmp_path / "state" / "rtsp_source.json"
+    rtsp_url = "rtsp://ops:RtspCase2@192.0.2.42:554/live"  # synthetic test credentials
+    monkeypatch.setattr(ui_server, "ROOT", tmp_path)
+    monkeypatch.setenv("RTSP_URL", rtsp_url)
+    monkeypatch.setenv("RTSP_STATE_PATH", str(state_file))
+
+    sources = ui_server._resolve_sources(None)
+    assert sources == {"rtsp": rtsp_url}
+
+    seen: list[str] = []
+    ready = threading.Event()
+    stop_gen = threading.Event()
+
+    def _stub_frames(src: str):
+        seen.append(src)
+        if stop_gen.is_set():
+            return
+        yield np.zeros((64, 64, 3), dtype=np.uint8), 0.5
+        ready.set()
+        while not stop_gen.wait(0.05):
+            yield np.zeros((64, 64, 3), dtype=np.uint8), 0.7
+
+    engine = ShowcaseEngine(
+        manifest={"title": {"en": "Violence"}},
+        sources=sources,
+        frame_iter_fn=_stub_frames,
+        step_fn=_make_stub_violence_step(),
+        backend_label="STUB",
+        fps=10.0,
+    )
+    loop_thread = threading.Thread(target=engine.run_loop, daemon=True)
+    loop_thread.start()
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine))
+    port = srv.server_address[1]
+    http_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    http_thread.start()
+    try:
+        assert ready.wait(timeout=3.0)
+        assert seen == [rtsp_url]
+        jpg_bytes = b""
+        for _ in range(40):
+            try:
+                with urlopen(f"http://127.0.0.1:{port}/api/frame.jpg") as resp:
+                    assert resp.status == 200
+                    jpg_bytes = resp.read()
+                    break
+            except HTTPError:
+                threading.Event().wait(0.05)
+        assert jpg_bytes.startswith(b"\xff\xd8")
+        with urlopen(f"http://127.0.0.1:{port}/api/state") as resp:
+            st = json.loads(resp.read().decode("utf-8"))
+        assert st["active_source"] == "rtsp"
+        assert st["waiting_for_source"] is False
+        assert "RtspCase2" not in json.dumps(st)
+        assert st["rtsp_url_redacted"] == "rtsp://***@192.0.2.42:554/live"
+    finally:
+        stop_gen.set()
+        engine.stop()
+        srv.shutdown()
+        srv.server_close()
+        loop_thread.join(timeout=2.0)
+        http_thread.join(timeout=2.0)
+        assert not loop_thread.is_alive(), "background frame loop thread leaked"
+        assert not http_thread.is_alive(), "HTTP server thread leaked"
+
+
+def test_http_contract_waiting_frame_503_and_cli_default_port_8081(tmp_path, monkeypatch):
+    """Startup matrix Case 3 + m1: waiting state returns 503 and real CLI defaults to port 8081."""
+    state_file = tmp_path / "state" / "rtsp_source.json"
+    monkeypatch.setattr(ui_server, "ROOT", tmp_path)
+    monkeypatch.delenv("RTSP_URL", raising=False)
+    monkeypatch.setenv("RTSP_STATE_PATH", str(state_file))
+
+    sources = ui_server._resolve_sources(None)
+    assert sources == {}
+    engine = ShowcaseEngine(
+        manifest={"title": {"en": "Violence"}},
+        sources=sources,
+        frame_iter_fn=lambda _s: iter([]),
+        step_fn=_make_stub_violence_step(),
+        backend_label="STUB",
+    )
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(engine))
+    port = srv.server_address[1]
+    http_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+    http_thread.start()
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/api/state") as resp:
+            st = json.loads(resp.read().decode("utf-8"))
+        assert st["waiting_for_source"] is True
+        with pytest.raises(HTTPError) as exc_info:
+            urlopen(f"http://127.0.0.1:{port}/api/frame.jpg")
+        assert exc_info.value.code == 503
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        http_thread.join(timeout=2.0)
+        assert not http_thread.is_alive(), "HTTP server thread leaked"
+
+    # Real CLI entrypoint port default (8081) and explicit --port override
+    board_cfg = tmp_path / "board.yaml"
+    board_cfg.write_text(
+        "device_id: test-rk3576\nstream_id: bus-01\nbackend: onnx\nmodel_path: /tmp/fake.onnx\n",
+        encoding="utf-8",
+    )
+    captured: list[dict] = []
+
+    class _StubDetector:
+        def detect(self, _frame):
+            return []
+
+    monkeypatch.setattr(ui_server, "_make_detector", lambda _b, _c: _StubDetector())
+    monkeypatch.setattr(ui_server, "_make_clip_classifier", lambda *_a, **_kw: None)
+    monkeypatch.setattr(ui_server, "run_showcase", lambda **kwargs: captured.append(kwargs))
+    monkeypatch.delenv("MODEL_PATH", raising=False)
+    monkeypatch.delenv("CLIP_MODEL_PATH", raising=False)
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["server.py", "--board", str(board_cfg), "--source", "demo=demo.mp4", "--mqtt", "none"],
+    )
+    ui_server.main()
+    assert captured[-1]["port"] == 8081
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["server.py", "--board", str(board_cfg), "--source", "demo=demo.mp4", "--mqtt", "none", "--port", "9091"],
+    )
+    ui_server.main()
+    assert captured[-1]["port"] == 9091

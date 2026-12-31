@@ -1,4 +1,4 @@
-"""Generic SenseCraft-styled Web Showcase for vision_base applications."""
+"""Generic SenseCraft-styled Web Showcase for edge vision applications."""
 
 from .server import OverlayBox, run_showcase
 
