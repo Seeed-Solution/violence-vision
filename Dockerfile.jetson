@@ -1,0 +1,32 @@
+FROM python:3.10-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app:/usr/lib/python3.10/dist-packages \
+    LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/tegra:/usr/lib/aarch64-linux-gnu/nvidia:/usr/local/cuda/lib64:/usr/lib/aarch64-linux-gnu:/lib/aarch64-linux-gnu \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir \
+    "numpy>=1.24" \
+    "pillow>=10" \
+    "pyyaml>=6" \
+    "opencv-python-headless>=4.8" \
+    "paho-mqtt>=2.0"
+
+WORKDIR /app
+COPY violence_core ./violence_core
+COPY backends ./backends
+COPY tools ./tools
+COPY contracts ./contracts
+COPY ui ./ui
+COPY vision_base ./vision_base
+COPY pyproject.toml ./pyproject.toml
+
+CMD ["python3", "ui/server.py", "--board", "/app/config.yaml", "--mqtt", "127.0.0.1"]

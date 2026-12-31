@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SenseCraft Vision Showcase</title>
+  <link rel="stylesheet" href="/tokens.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--sc-color-bg-layout);
+      color: var(--sc-color-text);
+      font-family: var(--sc-font-sans);
+      min-height: 100vh;
+    }
+    .header {
+      min-height: var(--sc-layout-header-height);
+      background: var(--sc-color-bg-container);
+      border-bottom: 1px solid var(--sc-color-border);
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .brand-dot {
+      width: 12px; height: 12px; flex-shrink: 0;
+      border-radius: var(--sc-radius-full);
+      background: var(--sc-color-primary);
+    }
+    .brand-title { font-size: 16px; font-weight: 600; }
+    .brand-sub { font-size: 12px; color: var(--sc-color-text-secondary); }
+    .controls { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .btn {
+      padding: 6px 14px;
+      border-radius: var(--sc-radius-md);
+      border: 1px solid var(--sc-color-border);
+      background: var(--sc-color-bg-container);
+      color: var(--sc-color-text);
+      font-size: 13px;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .btn:hover { background: var(--sc-color-hover-bg); border-color: var(--sc-color-primary); }
+    .main {
+      padding: var(--sc-layout-content-padding);
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 20px;
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+    @media (max-width: 900px) {
+      .header { padding: 10px 16px; }
+      .brand-sub { display: none; }
+      .main { grid-template-columns: 1fr; padding: 16px; gap: 16px; }
+    }
+    .card {
+      background: var(--sc-color-bg-container);
+      border: 1px solid var(--sc-color-border);
+      border-radius: var(--sc-radius-lg);
+      padding: 16px;
+      min-width: 0;
+    }
+    .card-header {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .card-title { font-size: 14px; font-weight: 600; }
+    .video-wrap {
+      background: #0f172a;
+      border-radius: var(--sc-radius-md);
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .video-wrap img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    .kpi {
+      border: 1px solid var(--sc-color-border);
+      border-radius: var(--sc-radius-md);
+      padding: 12px;
+    }
+    .kpi-label { font-size: 12px; color: var(--sc-color-text-secondary); margin-bottom: 4px; }
+    .kpi-val { font-size: 22px; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td {
+      text-align: left; padding: 8px 6px;
+      border-bottom: 1px solid var(--sc-color-border);
+    }
+    th { color: var(--sc-color-text-secondary); font-weight: 500; }
+    .source-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .source-pill.active {
+      background: var(--sc-color-active-bg);
+      border-color: var(--sc-color-primary);
+      color: var(--sc-color-primary-dark);
+      font-weight: 600;
+    }
+    .rtsp-form {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center;
+    }
+    .rtsp-input {
+      flex: 1; min-width: 220px; padding: 6px 10px;
+      border-radius: var(--sc-radius-md);
+      border: 1px solid var(--sc-color-border);
+      background: var(--sc-color-bg-container);
+      color: var(--sc-color-text);
+      font-size: 13px; font-family: var(--sc-font-mono);
+    }
+    .rtsp-hint {
+      font-size: 12px; color: var(--sc-color-text-secondary); margin-top: 6px;
+    }
+    .rtsp-error {
+      font-size: 12px; color: #ff4d4f; margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <div class="brand-title" id="app-title">--</div>
+        <div class="brand-sub" id="app-subtitle">vision-app-base</div>
+      </div>
+    </div>
+    <div class="controls">
+      <span id="status-badge" class="sc-status-badge sc-status-normal">NORMAL</span>
+      <button class="btn" id="lang-btn" onclick="toggleLang()">EN</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="card">
+      <div class="card-header">
+        <span class="card-title" data-i18n="live_feed">实时视频推理画面</span>
+        <span class="sc-mono" id="meta-line">--</span>
+      </div>
+      <div class="video-wrap">
+        <img id="live-frame" src="/api/frame.jpg" alt="Live Inference Feed" />
+      </div>
+      <div class="source-bar" id="source-bar"></div>
+      <form class="rtsp-form" id="rtsp-form" onsubmit="submitRtsp(event)">
+        <input class="rtsp-input" id="rtsp-input" type="text" autocomplete="off"
+               placeholder="rtsp://user:pass@camera-ip:554/stream" />
+        <button class="btn" type="submit" data-i18n="rtsp_apply">接入 RTSP</button>
+        <button class="btn" type="button" onclick="clearRtsp()" data-i18n="rtsp_clear">清除</button>
+      </form>
+      <div class="rtsp-hint sc-mono" id="rtsp-hint"></div>
+      <div class="rtsp-error" id="source-error"></div>
+      <div class="rtsp-error" id="rtsp-error"></div>
+    </section>
+
+    <section style="display:flex; flex-direction:column; gap:16px; min-width:0;">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title" data-i18n="metrics">实时指标</span>
+          <span class="sc-mono" id="backend-tag">--</span>
+        </div>
+        <div class="kpi-grid" id="kpi-grid"></div>
+      </div>
+
+      <div class="card" style="flex:1;">
+        <div class="card-header">
+          <span class="card-title" data-i18n="detections">当前帧检测明细</span>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th data-i18n="col_label">类别</th>
+              <th data-i18n="col_conf">置信度</th>
+              <th data-i18n="col_pos">位置 (%)</th>
+            </tr>
+          </thead>
+          <tbody id="det-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STATIC_I18N = {
+      zh: {
+        live_feed: "实时视频推理画面",
+        metrics: "实时指标",
+        detections: "当前帧检测明细",
+        col_label: "类别",
+        col_conf: "置信度",
+        col_pos: "位置 (%)",
+        yes: "是",
+        no: "否",
+        empty: "暂无检出目标",
+        offline: "连接中断",
+        switching: "切换中...",
+        rtsp_apply: "接入 RTSP",
+        rtsp_clear: "清除",
+        rtsp_active: "当前 RTSP: ",
+        waiting: "等待视频源",
+        no_source_hint: "未配置视频源，请在上方输入 RTSP 地址接入",
+        lang_btn: "EN",
+      },
+      en: {
+        live_feed: "Live Video Inference Feed",
+        metrics: "Realtime Telemetry",
+        detections: "Current Frame Detections",
+        col_label: "Label",
+        col_conf: "Confidence",
+        col_pos: "Position (%)",
+        yes: "YES",
+        no: "NO",
+        empty: "No detections",
+        offline: "Offline",
+        switching: "Switching...",
+        rtsp_apply: "Connect RTSP",
+        rtsp_clear: "Clear",
+        rtsp_active: "Active RTSP: ",
+        waiting: "Waiting for source",
+        no_source_hint: "No video source configured. Enter an RTSP URL above to start.",
+        lang_btn: "中文",
+      }
+    };
+
+    const params = new URLSearchParams(location.search);
+    let lang = (params.get("lang") || navigator.language || "zh").toLowerCase().startsWith("en") ? "en" : "zh";
+    let manifest = null;
+    let renderedSourcesKey = "";
+    let pendingSwitch = null;
+    let failCount = 0;
+
+    function getByPath(obj, path) {
+      return path.split(".").reduce((acc, k) => (acc && acc[k] !== undefined ? acc[k] : undefined), obj);
+    }
+
+    function formatVal(val, fmt) {
+      if (val === undefined || val === null) return "--";
+      if (fmt === "float2") return Number(val).toFixed(2);
+      if (fmt === "bool") return val ? STATIC_I18N[lang].yes : STATIC_I18N[lang].no;
+      return String(val);
+    }
+
+    function labelText(rawLabel) {
+      if (manifest && manifest.labels && manifest.labels[rawLabel]) {
+        return manifest.labels[rawLabel][lang] || rawLabel;
+      }
+      return rawLabel;
+    }
+
+    function applyStaticI18n() {
+      document.documentElement.lang = lang;
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const k = el.getAttribute("data-i18n");
+        if (STATIC_I18N[lang][k]) el.textContent = STATIC_I18N[lang][k];
+      });
+      document.getElementById("lang-btn").textContent = STATIC_I18N[lang].lang_btn;
+      if (manifest) {
+        document.getElementById("app-title").textContent = (manifest.title && manifest.title[lang]) || "SenseCraft Vision";
+        document.getElementById("app-subtitle").textContent = manifest.subtitle || "vision-app-base";
+        document.title = document.getElementById("app-title").textContent;
+      }
+    }
+
+    function toggleLang() {
+      lang = lang === "zh" ? "en" : "zh";
+      const url = new URL(location.href);
+      url.searchParams.set("lang", lang);
+      history.replaceState(null, "", url.toString());
+      applyStaticI18n();
+      refreshState();
+    }
+
+    async function switchSource(name) {
+      pendingSwitch = name;
+      updateSourceButtons(null, name);
+      try {
+        await fetch("/api/switch?name=" + encodeURIComponent(name));
+      } catch (e) {}
+      refreshState();
+    }
+
+    async function submitRtsp(ev) {
+      ev.preventDefault();
+      const input = document.getElementById("rtsp-input");
+      const errEl = document.getElementById("rtsp-error");
+      errEl.textContent = "";
+      try {
+        const res = await fetch("/api/rtsp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: input.value.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          errEl.textContent = data.error || ("HTTP " + res.status);
+          return;
+        }
+        input.value = "";
+        pendingSwitch = data.active_source;
+        refreshState();
+      } catch (e) {
+        errEl.textContent = String(e);
+      }
+    }
+
+    async function clearRtsp() {
+      const errEl = document.getElementById("rtsp-error");
+      errEl.textContent = "";
+      try {
+        const res = await fetch("/api/rtsp", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: "" })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          errEl.textContent = data.error || ("HTTP " + res.status);
+          return;
+        }
+        pendingSwitch = data.active_source;
+        refreshState();
+      } catch (e) {
+        errEl.textContent = String(e);
+      }
+    }
+
+    function updateSourceButtons(sources, activeName) {
+      const bar = document.getElementById("source-bar");
+      if (sources) {
+        const key = sources.join("|");
+        if (key !== renderedSourcesKey) {
+          renderedSourcesKey = key;
+          bar.innerHTML = "";
+          sources.forEach(s => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn source-pill";
+            btn.dataset.source = s;
+            btn.textContent = s;
+            btn.addEventListener("click", () => switchSource(s));
+            bar.appendChild(btn);
+          });
+        }
+      }
+      bar.querySelectorAll("button").forEach(btn => {
+        const isTarget = btn.dataset.source === (pendingSwitch || activeName);
+        btn.classList.toggle("active", isTarget);
+        if (pendingSwitch && btn.dataset.source === pendingSwitch) {
+          btn.textContent = `${pendingSwitch} (${STATIC_I18N[lang].switching})`;
+        } else {
+          btn.textContent = btn.dataset.source;
+        }
+      });
+    }
+
+    async function loadManifest() {
+      const res = await fetch("/api/manifest");
+      manifest = await res.json();
+      applyStaticI18n();
+    }
+
+    async function refreshState() {
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        failCount = 0;
+        if (pendingSwitch && data.active_source === pendingSwitch) {
+          pendingSwitch = null;
+        }
+
+        const p = data.payload || {};
+        const alarm = p.alarm || {};
+        document.getElementById("backend-tag").textContent = data.backend_label || "";
+        document.getElementById("meta-line").textContent = `${p.device_id || "--"} · ${data.infer_ms || 0} ms`;
+
+        if (manifest && Array.isArray(manifest.kpis)) {
+          document.getElementById("kpi-grid").innerHTML = manifest.kpis.map(k => {
+            const raw = getByPath(data, k.path);
+            const label = (k.label && k.label[lang]) || k.path;
+            const cls = k.format === "bool" ? "kpi-val" : "kpi-val sc-tabular";
+            const style = k.format === "bool" ? "font-size:16px;" : "";
+            return `
+              <div class="kpi">
+                <div class="kpi-label">${label}</div>
+                <div class="${cls}" style="${style}">${formatVal(raw, k.format)}</div>
+              </div>`;
+          }).join("");
+        }
+
+        const badge = document.getElementById("status-badge");
+        badge.className = "sc-status-badge";
+        const st = (manifest && manifest.status) || {};
+        if (data.waiting_for_source || !data.active_source) {
+          badge.classList.add("sc-status-disabled");
+          badge.textContent = STATIC_I18N[lang].waiting;
+        } else if (alarm.active) {
+          badge.classList.add("sc-status-danger");
+          badge.textContent = (st.danger && st.danger[lang]) || "ALERT";
+        } else if ((alarm.consecutive_hits || 0) > 0) {
+          badge.classList.add("sc-status-warning");
+          badge.textContent = (st.warning && st.warning[lang]) || "Verifying";
+        } else {
+          badge.classList.add("sc-status-normal");
+          badge.textContent = (st.normal && st.normal[lang]) || "NORMAL";
+        }
+
+        const tbody = document.getElementById("det-tbody");
+        const dets = p.detections || [];
+        tbody.innerHTML = dets.length
+          ? dets.map(d => `
+              <tr>
+                <td class="sc-mono">${d.slot}</td>
+                <td>${labelText(d.label)}</td>
+                <td class="sc-mono">${Number(d.confidence).toFixed(2)}</td>
+                <td class="sc-mono">${Number(d.cx_pct).toFixed(1)}%, ${Number(d.cy_pct).toFixed(1)}%</td>
+              </tr>
+            `).join("")
+          : `<tr><td colspan="4" style="color:var(--sc-color-text-tertiary);text-align:center;">${STATIC_I18N[lang].empty}</td></tr>`;
+
+        updateSourceButtons(data.sources || [], data.active_source);
+        const rtspHint = document.getElementById("rtsp-hint");
+        if (data.rtsp_url_redacted) {
+          rtspHint.textContent = STATIC_I18N[lang].rtsp_active + data.rtsp_url_redacted;
+        } else if (data.waiting_for_source || !data.active_source) {
+          rtspHint.textContent = STATIC_I18N[lang].no_source_hint;
+        } else {
+          rtspHint.textContent = "";
+        }
+        document.getElementById("source-error").textContent = data.source_error || "";
+      } catch (e) {
+        failCount += 1;
+        if (failCount >= 4) {
+          const badge = document.getElementById("status-badge");
+          badge.className = "sc-status-badge sc-status-disabled";
+          badge.textContent = STATIC_I18N[lang].offline;
+        }
+      }
+    }
+
+    loadManifest().then(() => {
+      refreshState();
+      setInterval(() => {
+        document.getElementById("live-frame").src = "/api/frame.jpg?t=" + Date.now();
+        refreshState();
+      }, 250);
+    });
+  </script>
+</body>
+</html>

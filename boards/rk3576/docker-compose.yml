@@ -1,0 +1,20 @@
+services:
+  violence-vision:
+    image: violence-vision-rk:latest
+    network_mode: host
+    restart: unless-stopped
+    privileged: true
+    environment:
+      - RK_SOC=rk3576
+      - RTSP_URL=${RTSP_URL:-}
+      - MQTT_HOST=${MQTT_HOST:-127.0.0.1}
+      # String core names: auto, 0, 1, 0_1, all (quotes recommended in config.yaml)
+      - RKNN_CORE_MASK=${RKNN_CORE_MASK:-auto}
+    volumes:
+      - /usr/lib/librknnrt.so:/usr/lib/librknnrt.so:ro
+      - ./config.yaml:/app/config.yaml:ro
+      - ./models:/app/models:ro
+      - ./data:/app/data
+    tmpfs:
+      - /root/.cache:size=64m
+    command: ["python3", "ui/server.py", "--board", "/app/config.yaml", "--mqtt", "${MQTT_HOST:-127.0.0.1}"]

@@ -1,0 +1,29 @@
+[project]
+name = "violence-vision"
+version = "0.1.0"
+description = "Cross-accelerator violence & fight detection on vision-app-base (RK3576/RK3588/Jetson Orin NX)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "pillow>=10",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+onnx = ["onnxruntime>=1.17", "opencv-python-headless>=4.8"]
+mqtt = ["paho-mqtt>=2.0"]
+
+[dependency-groups]
+dev = ["pytest>=8", "jsonschema>=4.17,<5", "onnx>=1.16,<2", "onnxsim>=0.4"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["violence_core", "backends"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

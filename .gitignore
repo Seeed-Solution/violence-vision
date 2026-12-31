@@ -1,0 +1,24 @@
+# Python / tooling
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Datasets, training artifacts, and runtime state
+data/
+out/
+runs/
+*.npy
+*.zip
+*.tar.gz
+
+# Model weights (distributed separately via CDN / release assets)
+models/
+boards/*/models/
+*.pt
+*.onnx
+*.rknn
+*.engine
+*.trt
