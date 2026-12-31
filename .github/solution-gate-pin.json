@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "checker_repo": "Seeed-Solution/sensecraft-solutions",
+  "checker_repo": "suharvest/sensecraft-solutions",
   "checker_path": "skills/extend-vision-solution/scripts/check_solution_repo.py",
-  "checker_commit_sha": "b1cb07a881fe1ca68f46f2ce0b31a8b912841c7c",
-  "checker_commit_note": "Local sensecraft-solutions PR-A commit SHA; update to upstream merged PR-A commit SHA before enabling branch protection.",
+  "checker_commit_sha": "fbe397aa62f58d5f567002b8b683c1f99f0308b2",
+  "checker_commit_note": "Upstream merged suharvest/sensecraft-solutions#374 (PR-A) commit SHA.",
   "checker_sha256": "5b07248f444a25b63a0f8eac61cf64dea6e48e9acc5dd7cafbdcdd71de9bc32d",
   "scope": "code-only",
   "python_version": "3.11",
