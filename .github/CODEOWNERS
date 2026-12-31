@@ -1,0 +1,12 @@
+# Protected CI gate workflow, pinned checker manifest, and monotonic baseline.
+# GitHub Repository Settings prerequisite (configured by admin upon merging this PR):
+#   - Branch protection on `main`
+#   - Required status check: `solution-gate`
+#   - Require branches to be up to date / merge_group enabled
+#   - Require review from Code Owners
+#   - Dismiss stale pull request approvals when new commits are pushed
+
+/.github/CODEOWNERS @suharvest
+/.github/workflows/solution-gate.yml @suharvest
+/.github/solution-gate-pin.json @suharvest
+/.solution-gate-baseline.json @suharvest
