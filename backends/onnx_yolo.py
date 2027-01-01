@@ -20,10 +20,13 @@ class OnnxYoloDetector:
         conf_threshold: float = 0.35,
         nms_threshold: float = 0.45,
         class_names: dict[int, str] | None = None,
+        threads: int = 0,
     ) -> None:
         import onnxruntime as ort
 
-        self.session = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads  # 0: all cores
+        self.session = ort.InferenceSession(model_path, options, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
         self.input_size = input_size
         self.conf_threshold = conf_threshold

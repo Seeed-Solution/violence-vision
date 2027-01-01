@@ -952,6 +952,17 @@ wheels = [
 ]
 
 [[package]]
+name = "retail-vision"
+version = "0.2.1"
+source = { git = "https://github.com/Seeed-Solution/retail-vision?rev=0d5637c12b88541f048290d3c3b93899facfa7f2#0d5637c12b88541f048290d3c3b93899facfa7f2" }
+dependencies = [
+    { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "vision-base" },
+]
+
+[[package]]
 name = "rich"
 version = "15.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1331,9 +1342,11 @@ dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "opencv-python-headless" },
     { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pyyaml" },
+    { name = "retail-vision" },
 ]
 
 [package.optional-dependencies]
@@ -1343,7 +1356,6 @@ mqtt = [
 onnx = [
     { name = "onnxruntime", version = "1.24.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "onnxruntime", version = "1.32.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "opencv-python-headless" },
 ]
 
 [package.dev-dependencies]
@@ -1359,10 +1371,11 @@ dev = [
 requires-dist = [
     { name = "numpy", specifier = ">=1.24" },
     { name = "onnxruntime", marker = "extra == 'onnx'", specifier = ">=1.17" },
-    { name = "opencv-python-headless", marker = "extra == 'onnx'", specifier = ">=4.8" },
+    { name = "opencv-python-headless", specifier = ">=4.8" },
     { name = "paho-mqtt", marker = "extra == 'mqtt'", specifier = ">=2.0" },
     { name = "pillow", specifier = ">=10" },
     { name = "pyyaml", specifier = ">=6" },
+    { name = "retail-vision", git = "https://github.com/Seeed-Solution/retail-vision?rev=0d5637c12b88541f048290d3c3b93899facfa7f2" },
 ]
 provides-extras = ["onnx", "mqtt"]
 
@@ -1373,3 +1386,8 @@ dev = [
     { name = "onnxsim", specifier = ">=0.4" },
     { name = "pytest", specifier = ">=8" },
 ]
+
+[[package]]
+name = "vision-base"
+version = "0.2.1"
+source = { git = "https://github.com/Seeed-Solution/vision-base?subdirectory=core-py&rev=856f12c51eef1337e23a2f375f95ce9f3394180c#856f12c51eef1337e23a2f375f95ce9f3394180c" }

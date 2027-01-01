@@ -16,8 +16,13 @@ def build_payload(
     detections: list[DetectionBox],
     alarm: ViolenceState,
     timestamp_ms: int | None = None,
+    video_status: str = "ok",
 ) -> dict[str, Any]:
-    """Build a contract-compliant `violence.alert/1` batch message."""
+    """Build a contract-compliant `violence.alert/1` batch message.
+
+    `video_status` is "ok", "lost" (no frames arrive) or "blank" (black or single-color picture).
+    Unless it is "ok", `alarm.active == false` means unknown, not normal.
+    """
     ts_ms = int(time.time() * 1000) if timestamp_ms is None else int(timestamp_ms)
     valid = [d for d in detections if d.label in {"person", "fight"}]
     det_items = []
@@ -47,6 +52,7 @@ def build_payload(
         "timestamp": ts_ms,
         "frame_width": int(frame_width),
         "frame_height": int(frame_height),
+        "video_status": video_status,
         "alarm": {
             "active": bool(alarm.active),
             "person_count": sum(1 for d in valid if d.label == "person"),

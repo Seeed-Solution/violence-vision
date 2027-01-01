@@ -1,22 +1,24 @@
-"""TensorRT backend for 8-frame temporal violence classifier (Jetson Orin NX)."""
+"""TensorRT backend for the temporal violence classifier (Jetson Orin NX)."""
 from __future__ import annotations
 
-from collections.abc import Sequence
 import ctypes
 
 import numpy as np
 
-from .clip_preprocess import ClipFrameBuffer, softmax_fight_prob, stack_clip_frames
+from violence_core.model_spec import ClipModelSpec
+
+from .clip_preprocess import clip_to_nchw_f32, softmax_fight_prob
 from .cuda_rt import CUDA_DEVICE_TO_HOST, CUDA_HOST_TO_DEVICE, CudaRuntime
 from .trt_yolo import ensure_engine, read_plan
 
 
 class TrtClipClassifier:
-    """Predict fight probability on TensorRT from 8 RGB frames `(1, 24, 224, 224)`."""
+    """Predict fight probability from a `(T, S, S, 3)` uint8 clip of prepared frames."""
 
-    def __init__(self, model_path: str, input_size: int = 224) -> None:
+    def __init__(self, model_path: str, spec: ClipModelSpec) -> None:
         import tensorrt as trt
 
+        self.spec = spec
         self.cu = CudaRuntime()
         self.stream = self.cu.create_stream()
 
@@ -48,18 +50,9 @@ class TrtClipClassifier:
         )
         self.context.set_tensor_address(self.input_name, self.d_in_ptr.value)
         self.context.set_tensor_address(self.output_name, self.d_out_ptr.value)
-        self.input_size = input_size
 
-    def predict_prob(
-        self,
-        frames_rgb: ClipFrameBuffer | Sequence[np.ndarray],
-        crop_xyxy: tuple[float, float, float, float] | None = None,
-    ) -> float:
-        if isinstance(frames_rgb, ClipFrameBuffer):
-            blob = frames_rgb.stack_nchw_f32(crop_xyxy=crop_xyxy, size=self.input_size)
-        else:
-            blob = stack_clip_frames(frames_rgb, size=self.input_size, crop_xyxy=crop_xyxy)
-        np.copyto(self.h_in, blob)
+    def predict_prob(self, clip: np.ndarray) -> float:
+        np.copyto(self.h_in, clip_to_nchw_f32(clip, self.spec))
         self.cu.memcpy_async(
             self.d_in_ptr, self.h_in_ptr, self.in_bytes, CUDA_HOST_TO_DEVICE, self.stream
         )

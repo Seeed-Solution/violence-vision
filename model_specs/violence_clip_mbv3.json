@@ -1,0 +1,17 @@
+{
+  "schema": "violence.clip-model/1",
+  "input": {
+    "frames": 8,
+    "interval_s": 0.2,
+    "size": 224,
+    "view": "full_frame",
+    "resize": "stretch",
+    "mean": [0, 0, 0],
+    "std": [255, 255, 255]
+  },
+  "decision": {
+    "min_fight_confidence": 0.9,
+    "window_size": 10,
+    "min_hits": 6
+  }
+}

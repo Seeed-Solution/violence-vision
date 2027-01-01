@@ -1,0 +1,19 @@
+{
+  "note": "Everyday scenes without violence. Keep them out of training. max_s limits evaluation to the first seconds.",
+  "videos": [
+    {"id": "bus_station_hall", "scene": "bus station waiting hall, about 11 people", "max_s": 50, "file": "meva_busG331.avi", "sha256": "f2413d2d1a6e71ad77cb26375133d84ba8d7ccb7c193256badc975982e9bef4f",
+     "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/11/2018-03-07.11-00-00.11-05-00.bus.G331.r13.avi", "bytes": 24000001, "license": "CC BY 4.0", "credit": "MEVA, mevadata.org"},
+    {"id": "school_corridor", "scene": "school corridor, few people", "max_s": 50, "file": "meva_schoolG423.avi", "sha256": "5da4c63bfab16dee7f952febd6e428738e19e1858aa6f9c7da9e543bc34cc986",
+     "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/11/2018-03-07.11-00-00.11-05-00.school.G423.r13.avi", "bytes": 24000001, "license": "CC BY 4.0", "credit": "MEVA, mevadata.org"},
+    {"id": "school_lobby", "scene": "school lobby, few people", "max_s": 50, "file": "meva_schoolG420.avi", "sha256": "3dfcf65a3b95a4b8e5b34331ea8832a67ccf17b76b6bf0dcac4d57212391acdb",
+     "url": "https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/11/2018-03-07.11-00-00.11-05-00.school.G420.r13.avi", "bytes": 24000001, "license": "CC BY 4.0", "credit": "MEVA, mevadata.org"},
+    {"id": "shopping_street", "scene": "pedestrian street in Madrid", "max_s": 50, "file": "preciados.ogv", "sha256": "5cf816e9025cb74d120fda3c76026ef0547771fcedf58a90f822a4142483ce36",
+     "commons": "Calle Preciados Madrid.ogv", "license": "CC BY-SA 3.0", "credit": "OsvaldoGago, Wikimedia Commons"},
+    {"id": "street_crossing_night", "scene": "Shibuya crossing at night", "max_s": 50, "file": "shibuya.ogv", "sha256": "68f0d2f3b7acd107c462ac14ba30c7ffce7572594b30fe576c45f68ad1b43d42",
+     "commons": "Shibuya Crossing.ogv", "license": "CC BY 2.0", "credit": "Emran Kassim, Wikimedia Commons"},
+    {"id": "bus_interior", "scene": "inside a public bus in Poland", "max_s": 50, "file": "bus_interior_pl.ogg", "sha256": "eed56edcb5e9e82ded0e7e59c3788da6475ec541cf2425480ed9f2158ee06f8f",
+     "commons": "2022.06.29 Inside a public bus in Tomaszów Mazowiecki, Poland.ogg", "license": "Public domain", "credit": "WrS.tm.pl, Wikimedia Commons"},
+    {"id": "tram_stop", "scene": "street with a tram stop", "max_s": 50, "file": "tram_stop.webm", "sha256": "67512b6a5ea71e7b0894510cdeccb2fffe351e6320e39438fe74ee202ff899a3",
+     "commons": "Трамвай на карантині.webm", "license": "CC0", "credit": "A1, Wikimedia Commons"}
+  ]
+}

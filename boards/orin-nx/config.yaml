@@ -7,10 +7,9 @@ input_size: 640
 conf_threshold: 0.35
 nms_threshold: 0.45
 publish_hz: 1.0
+# Alarm threshold, hit count, sampling interval and input format belong to the clip model:
+# edit the .json file next to the clip weights (see model_specs/).
 analyzer:
-  window_size: 10
-  min_hits: 6
-  min_fight_confidence: 0.55
   min_person_confidence: 0.35
   max_dist_pct: 35.0
   require_close_interaction: true
