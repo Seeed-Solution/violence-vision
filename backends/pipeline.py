@@ -81,8 +81,12 @@ def make_analyzer(cfg: dict[str, Any], spec=None) -> ViolenceAnalyzer:
         ignored = sorted(spec.decision.keys() & scene.keys())
         if ignored:
             print(f"[config] analyzer.{', analyzer.'.join(ignored)} ignored: set by the clip model file", flush=True)
-        scene.update(spec.decision)
-    return ViolenceAnalyzer(**scene)
+    owned = spec.decision if spec is not None else {}
+    gate = "require_close_interaction"
+    source = "clip model file" if gate in owned else "board config" if gate in scene else "default"
+    analyzer = ViolenceAnalyzer(**{**scene, **owned})
+    print(f"[config] {gate}={str(analyzer.require_close_interaction).lower()} (from {source})", flush=True)
+    return analyzer
 
 
 def is_blank(frame_rgb: np.ndarray) -> bool:

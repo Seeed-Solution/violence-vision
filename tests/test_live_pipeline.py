@@ -1,6 +1,7 @@
 """Live sampling, loss of picture, and alarm timing."""
 from __future__ import annotations
 
+import dataclasses
 import time
 
 import numpy as np
@@ -177,6 +178,36 @@ def test_people_close_anywhere_in_the_clip_open_the_gate(spec, scene):
     for i in range(8, 20):
         pipe.process(scene(i), i * 0.2)
     assert pipe.clip_clf.calls == 1 + 7  # last close frame is still inside 7 more clips
+
+
+@pytest.mark.parametrize(
+    "model,board,runs,source",
+    [
+        (None, None, False, "true (from default)"),
+        (None, True, False, "true (from board config)"),
+        (None, False, True, "false (from board config)"),
+        (False, True, True, "false (from clip model file)"),
+        (True, False, False, "true (from clip model file)"),
+    ],
+)
+def test_interaction_gate_on_and_off(spec, scene, capsys, model, board, runs, source):
+    """One person in view: without the gate the clip model still decides and can raise the alarm."""
+    cfg = {**CFG, "analyzer": {} if board is None else {"require_close_interaction": board}}
+    detector = _Detector()
+    detector.dets = PAIR[:1]
+    pipe = ViolencePipeline(cfg, detector, _Fight(dataclasses.replace(spec, require_close_interaction=model)))
+    assert f"require_close_interaction={source}" in capsys.readouterr().out
+    last = _run(pipe, scene, 0.0, 13)[-1]
+    assert pipe.clip_clf.calls == (6 if runs else 0)
+    assert last["alarm"]["active"] is runs
+    assert last["alarm"]["close_interaction"] is False  # still reported as seen
+
+
+def test_gate_off_runs_without_anyone_detected(spec, scene):
+    pipe = ViolencePipeline(CFG, _Detector(), _Fight(dataclasses.replace(spec, require_close_interaction=False)))
+    pipe.detector.dets = []
+    assert _run(pipe, scene, 0.0, 13)[-1]["alarm"]["active"] is True
+    assert pipe.process(None, 2.6)[0]["alarm"]["active"] is False  # no picture still wins
 
 
 def test_frames_skipped_by_inference_still_fill_the_clip(spec, scene):
