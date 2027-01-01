@@ -36,27 +36,25 @@ SWEEP = [(w, h, t) for w, h in ((5, 3), (10, 6), (10, 8)) for t in (0.5, 0.6, 0.
 
 
 class CachedDetector:
-    """Detections of one video in sample order, computed at most once."""
+    """Detections of one video, stored by frame content and computed at most once."""
 
     def __init__(self, cache_file: Path, model_path: str) -> None:
         self.cache_file = cache_file
         self.model_path = model_path
-        self.known = json.loads(cache_file.read_text()) if cache_file.exists() else None
-        self.seen: list[list] = []
+        self.known = json.loads(cache_file.read_text()) if cache_file.exists() else {}
         self.model = None
 
     def detect(self, frame_rgb):
-        if self.known is not None:
-            row = self.known[len(self.seen)]
-        else:
+        key = hashlib.md5(frame_rgb.tobytes()).hexdigest()
+        if key not in self.known:
             self.model = self.model or OnnxYoloDetector(self.model_path, threads=2)
-            row = [[d.class_id, d.label, d.confidence, d.x1, d.y1, d.x2, d.y2] for d in self.model.detect(frame_rgb)]
-        self.seen.append(row)
-        return [DetectionBox(*d) for d in row]
+            self.known[key] = [[d.class_id, d.label, d.confidence, d.x1, d.y1, d.x2, d.y2]
+                               for d in self.model.detect(frame_rgb)]
+        return [DetectionBox(*d) for d in self.known[key]]
 
     def save(self) -> None:
-        if self.known is None:
-            self.cache_file.write_text(json.dumps(self.seen))
+        if self.model is not None:
+            self.cache_file.write_text(json.dumps(self.known))
 
 
 def run_video(job: dict) -> dict:
@@ -64,7 +62,7 @@ def run_video(job: dict) -> dict:
     cv2.setNumThreads(1)
     clf = OnnxClipClassifier(job["clip_model"], load_spec_for(job["clip_model"]), threads=1)
     stat = Path(job["detector"]).stat()
-    key = hashlib.md5(f"{job['path']}|{clf.spec.interval_s}|{stat.st_size}|{job['max_s']}".encode()).hexdigest()
+    key = hashlib.md5(f"{job['path']}|{stat.st_size}".encode()).hexdigest()
     detector = CachedDetector(Path(job["cache"]) / f"{key}.json", job["detector"])
     pipe = ViolencePipeline({"device_id": "eval", "stream_id": "eval", "analyzer": SCENE}, detector, clf)
     times, probs, active, blank = [], [], [], 0
