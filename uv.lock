@@ -954,7 +954,7 @@ wheels = [
 [[package]]
 name = "retail-vision"
 version = "0.2.1"
-source = { git = "https://github.com/Seeed-Solution/retail-vision?rev=a96883d982d05d5a76e12ee401ca8c64433e9270#a96883d982d05d5a76e12ee401ca8c64433e9270" }
+source = { git = "https://github.com/Seeed-Solution/retail-vision?rev=0d5637c12b88541f048290d3c3b93899facfa7f2#0d5637c12b88541f048290d3c3b93899facfa7f2" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
@@ -1375,7 +1375,7 @@ requires-dist = [
     { name = "paho-mqtt", marker = "extra == 'mqtt'", specifier = ">=2.0" },
     { name = "pillow", specifier = ">=10" },
     { name = "pyyaml", specifier = ">=6" },
-    { name = "retail-vision", git = "https://github.com/Seeed-Solution/retail-vision?rev=a96883d982d05d5a76e12ee401ca8c64433e9270" },
+    { name = "retail-vision", git = "https://github.com/Seeed-Solution/retail-vision?rev=0d5637c12b88541f048290d3c3b93899facfa7f2" },
 ]
 provides-extras = ["onnx", "mqtt"]
 

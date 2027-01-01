@@ -28,7 +28,7 @@ packages = ["violence_core", "backends"]
 
 [tool.uv.sources]
 # Live video reader (retail_core.native). Keep the commit in step with Dockerfile.rk and Dockerfile.jetson.
-retail-vision = { git = "https://github.com/Seeed-Solution/retail-vision", rev = "a96883d982d05d5a76e12ee401ca8c64433e9270" }
+retail-vision = { git = "https://github.com/Seeed-Solution/retail-vision", rev = "0d5637c12b88541f048290d3c3b93899facfa7f2" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
