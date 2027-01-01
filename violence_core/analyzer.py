@@ -32,7 +32,7 @@ def has_close_interaction(persons: list[DetectionBox], frame_width: int, max_dis
 
 
 class ViolenceAnalyzer:
-    """Require `min_hits` within `window_size` frames, optionally gated by close person interaction."""
+    """Alarm after `min_hits` within `window_size` updates, held for `cooldown_s` of real time."""
 
     def __init__(
         self,
@@ -54,8 +54,16 @@ class ViolenceAnalyzer:
         self.require_close_interaction = require_close_interaction
         self.cooldown_s = cooldown_s
         self._history: deque[bool] = deque(maxlen=window_size)
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget hits and any alarm being held."""
+        self._history.clear()
         self._consecutive_hits = 0
-        self._last_active_ts = -1e9
+        self._last_active_ts: float | None = None
+
+    def persons(self, detections: list[DetectionBox]) -> list[DetectionBox]:
+        return [d for d in detections if d.label == "person" and d.confidence >= self.min_person_confidence]
 
     def update(
         self,
@@ -64,18 +72,15 @@ class ViolenceAnalyzer:
         timestamp_s: float,
         clip_fight_prob: float | None = None,
     ) -> ViolenceState:
-        persons = [
-            d for d in detections if d.label == "person" and d.confidence >= self.min_person_confidence
-        ]
+        persons = self.persons(detections)
         fights = [
             d for d in detections if d.label == "fight" and d.confidence >= self.min_fight_confidence
         ]
         close = has_close_interaction(persons, frame_width=frame_width, max_dist_pct=self.max_dist_pct)
 
-        # If 8-frame clip classifier probability is provided, use it gated by close interaction.
         if clip_fight_prob is not None:
-            interaction_ok = (not self.require_close_interaction) or close
-            hit = interaction_ok and (clip_fight_prob >= self.min_fight_confidence)
+            # The caller runs the clip model only after the close-interaction gate passed.
+            hit = clip_fight_prob >= self.min_fight_confidence
             max_conf = float(clip_fight_prob) if hit else 0.0
         else:
             # Fallback: single-frame fight boxes gated by close person interaction.
@@ -90,7 +95,7 @@ class ViolenceAnalyzer:
         if hits_in_window >= self.min_hits:
             self._last_active_ts = timestamp_s
             active = True
-        elif self._last_active_ts >= 0.0 and (timestamp_s - self._last_active_ts) <= self.cooldown_s:
+        elif self._last_active_ts is not None and (timestamp_s - self._last_active_ts) <= self.cooldown_s:
             active = True
         else:
             active = False

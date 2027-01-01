@@ -17,11 +17,11 @@ DEFAULT_CLASSES = {0: "person", 1: "fight"}
 
 
 def ensure_engine(model_path: str, fp16: bool = True, workspace_mb: int = 512) -> str:
-    """Build a TensorRT FP16 engine from sibling `.onnx` if `.engine` is missing."""
+    """Build a TensorRT FP16 engine from sibling `.onnx` if `.engine` is missing or older."""
     p = Path(model_path)
-    if p.exists():
-        return str(p)
     onnx_path = p.with_suffix(".onnx")
+    if p.exists() and not (onnx_path.exists() and onnx_path.stat().st_mtime > p.stat().st_mtime):
+        return str(p)
     if not onnx_path.exists():
         raise FileNotFoundError(f"Missing TensorRT engine {p} and fallback ONNX {onnx_path}")
     import tensorrt as trt

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import math
+from pathlib import Path
+import shutil
 import sys
 import types
 
@@ -10,12 +12,14 @@ import pytest
 import yaml
 
 from backends import rknn_common
-from backends.clip_preprocess import ClipFrameBuffer
+from backends.clip_preprocess import prepare_frame
+from backends.pipeline import make_clip_classifier, make_detector
 from backends.rknn_clip import RknnClipClassifier
 from backends.rknn_common import detect_rk_soc, init_rknn_runtime, resolve_rknn_core_mask
 from backends.rknn_yolo import RknnYoloDetector
-import tools.run as run_cli
 import ui.server as ui_server
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def _make_fake_rknn_cls(
@@ -248,7 +252,7 @@ def test_init_rknn_runtime_releases_on_failure_and_preserves_original_error(monk
     assert inst_double[0].released == 1
 
 
-def test_rknn_yolo_and_clip_logging_config_passthrough_and_independent_nhwc_u8(tmp_path, monkeypatch, capsys):
+def test_rknn_yolo_and_clip_logging_config_passthrough_and_independent_nhwc_u8(tmp_path, monkeypatch, capsys, spec):
     fake_cls, instances = _make_fake_rknn_cls()
     _install_fake_rknnlite(monkeypatch, fake_cls)
     monkeypatch.delenv("RKNN_CORE_MASK", raising=False)
@@ -258,6 +262,7 @@ def test_rknn_yolo_and_clip_logging_config_passthrough_and_independent_nhwc_u8(t
     clip_path = tmp_path / "clip.rknn"
     yolo_path.write_bytes(b"rknn")
     clip_path.write_bytes(b"rknn")
+    shutil.copyfile(ROOT / "model_specs" / "violence_clip_mbv3.json", tmp_path / "clip.json")
 
     det_default = RknnYoloDetector(str(yolo_path))
     assert instances[-1].init_calls == [((), {"core_mask": fake_cls.NPU_CORE_AUTO})]
@@ -273,19 +278,12 @@ def test_rknn_yolo_and_clip_logging_config_passthrough_and_independent_nhwc_u8(t
         "nms_threshold": 0.45,
         "npu_core_mask": "1",
     }
-    ui_det = ui_server._make_detector("rknn", cfg)
+    ui_det = make_detector("rknn", cfg)
     assert instances[-1].init_calls == [((), {"core_mask": fake_cls.NPU_CORE_1})]
-    ui_clip = ui_server._make_clip_classifier("rknn", str(clip_path), core_mask=cfg.get("npu_core_mask"))
+    ui_clip = make_clip_classifier("rknn", str(clip_path), core_mask=cfg.get("npu_core_mask"))
     assert instances[-1].init_calls == [((), {"core_mask": fake_cls.NPU_CORE_1})]
     assert isinstance(ui_clip, RknnClipClassifier)
     ui_det.close()
-
-    run_det = run_cli._make_detector("rknn", cfg)
-    assert instances[-1].init_calls == [((), {"core_mask": fake_cls.NPU_CORE_1})]
-    run_clip = run_cli._make_clip_classifier("rknn", str(clip_path), core_mask=cfg.get("npu_core_mask"))
-    assert instances[-1].init_calls == [((), {"core_mask": fake_cls.NPU_CORE_1})]
-    run_det.close()
-    run_clip.close()
 
     # Independently hand-built expected (1, 224, 224, 24) uint8 tensor (no reuse of production stacker)
     frames = []
@@ -301,19 +299,12 @@ def test_rknn_yolo_and_clip_logging_config_passthrough_and_independent_nhwc_u8(t
         expected_nhwc[0, :, :, i * 3 + 1] = g
         expected_nhwc[0, :, :, i * 3 + 2] = b
 
-    buf = ClipFrameBuffer(maxlen=8, size=224)
-    for f in frames:
-        buf.push(f)
-
     expected_prob = math.exp(2.4) / (math.exp(0.1) + math.exp(2.4))
-    crop = (40.0, 20.0, 500.0, 300.0)
-    prob_seq = ui_clip.predict_prob(frames_rgb=frames, crop_xyxy=crop)
-    prob_buf = ui_clip.predict_prob(frames_rgb=buf, crop_xyxy=crop)
-    np.testing.assert_allclose(prob_seq, expected_prob, atol=1e-6)
-    np.testing.assert_allclose(prob_buf, expected_prob, atol=1e-6)
+    clip = np.stack([prepare_frame(f, spec) for f in frames])
+    np.testing.assert_allclose(ui_clip.predict_prob(clip), expected_prob, atol=1e-6)
 
     rknn_inst = ui_clip.rknn
-    assert len(rknn_inst.inference_calls) == 2
+    assert len(rknn_inst.inference_calls) == 1
     for inputs, data_format in rknn_inst.inference_calls:
         assert data_format == "nhwc"
         assert len(inputs) == 1

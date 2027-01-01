@@ -13,6 +13,7 @@ from urllib.request import Request, urlopen
 
 import pytest
 
+from backends.pipeline import ViolencePipeline
 from backends.sources import iter_frames, redact_source_url, validate_rtsp_url
 import ui.server as ui_server
 from violence_core import BatchPublisher, DetectionBox, ViolenceAnalyzer, build_payload
@@ -170,7 +171,7 @@ def test_showcase_http_post_rtsp_redacts_and_persists(tmp_path):
         manifest={"title": {"en": "Test"}},
         sources={"sample": "sample.mp4"},
         frame_iter_fn=lambda _src: iter([]),
-        step_fn=lambda _f, _t, _r: ({}, [], {}),
+        step_fn=lambda _f, _t, _r, _b: ({}, [], {}),
         backend_label="TEST",
         on_rtsp_update=lambda u: ui_server._save_persisted_rtsp(u, state_path=state_file),
     )
@@ -243,7 +244,7 @@ def test_showcase_run_loop_survives_rtsp_failure_without_leaking_creds():
         manifest={},
         sources={"rtsp": secret_url},
         frame_iter_fn=_flaky_iter,
-        step_fn=lambda _f, _t, _r: ({}, [], {}),
+        step_fn=lambda _f, _t, _r, _b: ({}, [], {}),
         backend_label="TEST",
     )
     engine._interruptible_sleep = lambda _s: (_ for _ in ()).throw(SystemExit())
@@ -276,11 +277,11 @@ def test_empty_source_boot_and_rtsp_transition(tmp_path, monkeypatch):
         seen_sources.append(src)
         if stop_gen.is_set():
             return
-        yield np.zeros((32, 32, 3), dtype=np.uint8), 1.0
+        yield np.zeros((32, 32, 3), dtype=np.uint8), 1.0, False
         while not stop_gen.wait(0.05):
-            yield np.zeros((32, 32, 3), dtype=np.uint8), 1.2
+            yield np.zeros((32, 32, 3), dtype=np.uint8), 1.2, False
 
-    def _step(_frame, _ts, _reset):
+    def _step(_frame, _ts, _reset, _behind):
         processed.set()
         return {"device_id": "test-dev", "alarm": {"active": False}}, [], {}
 
@@ -290,7 +291,6 @@ def test_empty_source_boot_and_rtsp_transition(tmp_path, monkeypatch):
         frame_iter_fn=_frame_iter,
         step_fn=_step,
         backend_label="TEST",
-        fps=10.0,
         on_rtsp_update=lambda u: ui_server._save_persisted_rtsp(u, state_path=state_file),
     )
     loop_thread = threading.Thread(target=engine.run_loop, daemon=True)
@@ -388,7 +388,7 @@ def _make_stub_violence_step():
         "stream_id": "bus-01",
         "analyzer": {"window_size": 3, "min_hits": 1, "require_close_interaction": False},
     }
-    return ui_server._build_step_fn(cfg, _StubDetector(), clip_clf=None, publisher=None)
+    return ui_server._build_step_fn(ViolencePipeline(cfg, _StubDetector()))
 
 
 def test_http_contract_with_samples_and_frame_503_to_200(tmp_path, monkeypatch):
@@ -414,10 +414,10 @@ def test_http_contract_with_samples_and_frame_503_to_200(tmp_path, monkeypatch):
         release_frame.wait(timeout=5.0)
         if stop_gen.is_set():
             return
-        yield np.full((64, 64, 3), 90, dtype=np.uint8), 1.0
+        yield np.full((64, 64, 3), 90, dtype=np.uint8), 1.0, False
         frame_done.set()
         while not stop_gen.wait(0.05):
-            yield np.full((64, 64, 3), 90, dtype=np.uint8), 1.2
+            yield np.full((64, 64, 3), 90, dtype=np.uint8), 1.2, False
 
     manifest = json.loads((Path(__file__).resolve().parents[1] / "ui" / "manifest.json").read_text(encoding="utf-8"))
     engine = ShowcaseEngine(
@@ -426,7 +426,6 @@ def test_http_contract_with_samples_and_frame_503_to_200(tmp_path, monkeypatch):
         frame_iter_fn=_stub_frames,
         step_fn=_make_stub_violence_step(),
         backend_label="STUB · 2-Stage",
-        fps=10.0,
         on_rtsp_update=ui_server._save_persisted_rtsp,
     )
     loop_thread = threading.Thread(target=engine.run_loop, daemon=True)
@@ -515,10 +514,10 @@ def test_http_contract_missing_samples_with_rtsp_url(tmp_path, monkeypatch):
         seen.append(src)
         if stop_gen.is_set():
             return
-        yield np.zeros((64, 64, 3), dtype=np.uint8), 0.5
+        yield np.zeros((64, 64, 3), dtype=np.uint8), 0.5, False
         ready.set()
         while not stop_gen.wait(0.05):
-            yield np.zeros((64, 64, 3), dtype=np.uint8), 0.7
+            yield np.zeros((64, 64, 3), dtype=np.uint8), 0.7, False
 
     engine = ShowcaseEngine(
         manifest={"title": {"en": "Violence"}},
@@ -526,7 +525,6 @@ def test_http_contract_missing_samples_with_rtsp_url(tmp_path, monkeypatch):
         frame_iter_fn=_stub_frames,
         step_fn=_make_stub_violence_step(),
         backend_label="STUB",
-        fps=10.0,
     )
     loop_thread = threading.Thread(target=engine.run_loop, daemon=True)
     loop_thread.start()
@@ -609,8 +607,8 @@ def test_http_contract_waiting_frame_503_and_cli_default_port_8081(tmp_path, mon
         def detect(self, _frame):
             return []
 
-    monkeypatch.setattr(ui_server, "_make_detector", lambda _b, _c: _StubDetector())
-    monkeypatch.setattr(ui_server, "_make_clip_classifier", lambda *_a, **_kw: None)
+    monkeypatch.setattr(ui_server, "make_detector", lambda _b, _c: _StubDetector())
+    monkeypatch.setattr(ui_server, "make_clip_classifier", lambda *_a, **_kw: None)
     monkeypatch.setattr(ui_server, "run_showcase", lambda **kwargs: captured.append(kwargs))
     monkeypatch.delenv("MODEL_PATH", raising=False)
     monkeypatch.delenv("CLIP_MODEL_PATH", raising=False)

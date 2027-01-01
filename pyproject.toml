@@ -8,10 +8,12 @@ dependencies = [
     "numpy>=1.24",
     "pillow>=10",
     "pyyaml>=6",
+    "opencv-python-headless>=4.8",
+    "retail-vision",
 ]
 
 [project.optional-dependencies]
-onnx = ["onnxruntime>=1.17", "opencv-python-headless>=4.8"]
+onnx = ["onnxruntime>=1.17"]
 mqtt = ["paho-mqtt>=2.0"]
 
 [dependency-groups]
@@ -23,6 +25,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["violence_core", "backends"]
+
+[tool.uv.sources]
+# Live video reader (retail_core.native). Keep the commit in step with Dockerfile.rk and Dockerfile.jetson.
+retail-vision = { git = "https://github.com/Seeed-Solution/retail-vision", rev = "a96883d982d05d5a76e12ee401ca8c64433e9270" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

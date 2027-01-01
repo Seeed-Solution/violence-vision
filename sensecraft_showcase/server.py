@@ -130,10 +130,9 @@ class ShowcaseEngine:
         self,
         manifest: dict[str, Any],
         sources: dict[str, str],
-        frame_iter_fn: Callable[[str], Iterator[tuple[Any, float]]],
-        step_fn: Callable[[Any, float, bool], tuple[dict[str, Any], list[OverlayBox], dict[str, Any]]],
+        frame_iter_fn: Callable[[str], Iterator[tuple[Any, float, bool]]],
+        step_fn: Callable[..., tuple[dict[str, Any], list[OverlayBox], dict[str, Any]] | None],
         backend_label: str,
-        fps: float = 5.0,
         on_rtsp_update: Callable[[str], None] | None = None,
     ) -> None:
         self.manifest = manifest
@@ -142,7 +141,6 @@ class ShowcaseEngine:
         self.frame_iter_fn = frame_iter_fn
         self.step_fn = step_fn
         self.backend_label = backend_label
-        self.fps = fps
         self.on_rtsp_update = on_rtsp_update
         self.lock = threading.Lock()
         self.latest_jpeg = b""
@@ -156,6 +154,7 @@ class ShowcaseEngine:
             "rtsp_url_redacted": self.rtsp_url_redacted,
             "source_error": None,
             "waiting_for_source": self.active_source is None,
+            "video_status": "connecting",
             "payload": {},
         }
         self._switch_flag = False
@@ -167,12 +166,18 @@ class ShowcaseEngine:
         with self.lock:
             self._switch_flag = True
 
+    def _forget_picture(self, video_status: str) -> None:
+        """Never leave an old frame or result on screen; call with the lock held."""
+        self.latest_jpeg = b""
+        self.latest_state = {**self.latest_state, "video_status": video_status, "payload": {}, "infer_ms": 0.0}
+
     def switch_source(self, name: str) -> bool:
         with self.lock:
             if name not in self.sources:
                 return False
             self.active_source = name
             self.source_error = None
+            self._forget_picture("connecting")
             self.latest_state["active_source"] = name
             self.latest_state["source_error"] = None
             self.latest_state["waiting_for_source"] = False
@@ -201,11 +206,8 @@ class ShowcaseEngine:
                 if self.active_source == "rtsp":
                     self.active_source = next(iter(self.sources), None)
                 self.rtsp_url_redacted = ""
-                if self.active_source is None:
-                    self.latest_jpeg = b""
-                    self.latest_state["payload"] = {}
-                    self.latest_state["infer_ms"] = 0.0
 
+            self._forget_picture("connecting")
             self.source_error = None
             self.latest_state["sources"] = list(self.sources.keys())
             self.latest_state["active_source"] = self.active_source
@@ -249,18 +251,22 @@ class ShowcaseEngine:
                 continue
             reset = True
             try:
-                for frame_rgb, ts_s in self.frame_iter_fn(src_path):
+                # The iterator sets the pace; ts_s is on the monotonic clock.
+                for frame_rgb, ts_s, behind in self.frame_iter_fn(src_path):
                     if self._stop_event.is_set():
                         break
                     with self.lock:
                         if self._switch_flag:
                             break
                     t0 = time.perf_counter()
-                    payload, boxes, extra = self.step_fn(frame_rgb, ts_s, reset)
+                    result = self.step_fn(frame_rgb, ts_s, reset, behind)
                     reset = False
+                    if result is None:  # the frame was only buffered
+                        continue
+                    payload, boxes, extra = result
                     infer_ms = round((time.perf_counter() - t0) * 1000.0, 1)
                     alarm_active = bool((payload.get("alarm") or {}).get("active", False))
-                    jpg = annotate_jpeg(
+                    jpg = b"" if frame_rgb is None else annotate_jpeg(
                         frame_rgb,
                         boxes,
                         colors=colors,
@@ -279,6 +285,8 @@ class ShowcaseEngine:
                             "rtsp_url_redacted": self.rtsp_url_redacted,
                             "source_error": None,
                             "waiting_for_source": False,
+                            "video_status": payload.get("video_status", "ok"),
+                            "frame_age_ms": round((time.monotonic() - ts_s) * 1000.0),
                             "payload": payload,
                         }
                         for k, v in extra.items():
@@ -286,8 +294,6 @@ class ShowcaseEngine:
                                 state[k] = v
                         self.latest_jpeg = jpg
                         self.latest_state = state
-                    if self._stop_event.wait(1.0 / max(1.0, self.fps)):
-                        break
                 if reset and not self._stop_event.is_set():
                     self._interruptible_sleep(0.2)
             except Exception as exc:
@@ -296,6 +302,7 @@ class ShowcaseEngine:
                 print(f"[source] error on {src_name} ({safe_src}): {err_msg}", flush=True)
                 with self.lock:
                     if not self._switch_flag and self.active_source == src_name:
+                        self._forget_picture("lost")
                         self.source_error = err_msg
                         self.latest_state = {
                             **self.latest_state,
@@ -403,12 +410,11 @@ def make_handler(engine: ShowcaseEngine) -> type[BaseHTTPRequestHandler]:
 def run_showcase(
     manifest: dict[str, Any],
     sources: dict[str, str],
-    frame_iter_fn: Callable[[str], Iterator[tuple[Any, float]]],
-    step_fn: Callable[[Any, float, bool], tuple[dict[str, Any], list[OverlayBox], dict[str, Any]]],
+    frame_iter_fn: Callable[[str], Iterator[tuple[Any, float, bool]]],
+    step_fn: Callable[..., tuple[dict[str, Any], list[OverlayBox], dict[str, Any]] | None],
     backend_label: str,
     host: str = "0.0.0.0",
     port: int = 8080,
-    fps: float = 5.0,
     on_rtsp_update: Callable[[str], None] | None = None,
 ) -> None:
     """Start the SenseCraft-styled showcase HTTP server."""
@@ -418,7 +424,6 @@ def run_showcase(
         frame_iter_fn,
         step_fn,
         backend_label,
-        fps=fps,
         on_rtsp_update=on_rtsp_update,
     )
     threading.Thread(target=engine.run_loop, daemon=True).start()

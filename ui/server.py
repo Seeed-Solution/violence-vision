@@ -15,10 +15,10 @@ sys.path.insert(0, str(ROOT))
 
 import yaml
 
-from backends.clip_preprocess import ClipFrameBuffer
+from backends.pipeline import DEFAULT_INTERVAL_S, ViolencePipeline, make_clip_classifier, make_detector
 from backends.rknn_common import detect_rk_soc
-from backends.sources import iter_frames, redact_source_url, validate_rtsp_url
-from violence_core import BatchPublisher, ViolenceAnalyzer, build_payload, has_close_interaction
+from backends.sources import iter_samples, redact_source_url, validate_rtsp_url
+from violence_core import BatchPublisher
 from sensecraft_showcase import OverlayBox, run_showcase
 
 _MQTT_DISABLED_VALUES = {"none", "off", "disabled", "false"}
@@ -140,107 +140,30 @@ def build_mqtt_publisher(
     )
 
 
-def _make_detector(backend_name: str, cfg: dict):
-    model_path = cfg["model_path"]
-    input_size = int(cfg.get("input_size", 640))
-    conf = float(cfg.get("conf_threshold", 0.35))
-    nms = float(cfg.get("nms_threshold", 0.45))
-    if backend_name == "onnx":
-        from backends.onnx_yolo import OnnxYoloDetector
+def _build_step_fn(pipeline: ViolencePipeline, publisher: Any = None):
+    """Wrap the pipeline for the showcase engine: reset on source change, publish, draw."""
+    mqtt_error_logged = False
 
-        return OnnxYoloDetector(model_path, input_size=input_size, conf_threshold=conf, nms_threshold=nms)
-    if backend_name == "rknn":
-        from backends.rknn_yolo import RknnYoloDetector
-
-        return RknnYoloDetector(
-            model_path,
-            input_size=input_size,
-            conf_threshold=conf,
-            nms_threshold=nms,
-            core_mask=cfg.get("npu_core_mask"),
-        )
-    if backend_name == "tensorrt":
-        from backends.trt_yolo import TrtYoloDetector
-
-        return TrtYoloDetector(model_path, input_size=input_size, conf_threshold=conf, nms_threshold=nms)
-    raise ValueError(f"Unsupported backend: {backend_name}")
-
-
-def _make_clip_classifier(
-    backend_name: str,
-    clip_path: str | None,
-    core_mask: int | str | None = None,
-):
-    if not clip_path:
-        return None
-    p = Path(clip_path)
-    exists = p.exists() or (backend_name == "tensorrt" and p.with_suffix(".onnx").exists())
-    if not exists:
-        return None
-    if backend_name == "onnx":
-        from backends.onnx_clip import OnnxClipClassifier
-
-        return OnnxClipClassifier(clip_path)
-    if backend_name == "rknn":
-        from backends.rknn_clip import RknnClipClassifier
-
-        return RknnClipClassifier(clip_path, core_mask=core_mask)
-    if backend_name == "tensorrt":
-        from backends.trt_clip import TrtClipClassifier
-
-        return TrtClipClassifier(clip_path)
-    return None
-
-
-def _build_step_fn(cfg: dict[str, Any], detector: Any, clip_clf: Any, publisher: Any = None):
-    """Create the per-frame processing callback with isolated per-stream ClipFrameBuffer."""
-    anz_cfg = cfg.get("analyzer", {})
-    clip_size = clip_clf.input_size if clip_clf is not None else 224
-    state: dict[str, Any] = {
-        "analyzer": None,
-        "buf": ClipFrameBuffer(maxlen=8, size=clip_size),
-        "mqtt_error_logged": False,
-    }
-
-    def step(frame_rgb, ts_s: float, reset: bool):
-        if reset or state["analyzer"] is None:
-            state["analyzer"] = ViolenceAnalyzer(
-                window_size=int(anz_cfg.get("window_size", 10)),
-                min_hits=int(anz_cfg.get("min_hits", 6)),
-                min_fight_confidence=float(anz_cfg.get("min_fight_confidence", 0.40)),
-                min_person_confidence=float(anz_cfg.get("min_person_confidence", 0.35)),
-                max_dist_pct=float(anz_cfg.get("max_dist_pct", 35.0)),
-                require_close_interaction=bool(anz_cfg.get("require_close_interaction", True)),
-                cooldown_s=float(anz_cfg.get("cooldown_s", 5.0)),
-            )
-            state["buf"].clear()
-        if clip_clf is not None:
-            state["buf"].push(frame_rgb)
-        dets = detector.detect(frame_rgb)
-        if clip_clf is not None:
-            # In 2-stage mode, drop noisy Stage-1 single-frame fight boxes so telemetry & overlay stay consistent.
-            dets = [d for d in dets if d.label == "person"]
-        h, w = frame_rgb.shape[:2]
-        clip_prob = None
-        if clip_clf is not None and state["buf"].ready:
-            if has_close_interaction(dets, frame_width=w, max_dist_pct=state["analyzer"].max_dist_pct):
-                ux1, uy1 = min(p.x1 for p in dets), min(p.y1 for p in dets)
-                ux2, uy2 = max(p.x2 for p in dets), max(p.y2 for p in dets)
-                clip_prob = clip_clf.predict_prob(state["buf"], crop_xyxy=(ux1, uy1, ux2, uy2))
-        alarm = state["analyzer"].update(dets, frame_width=w, timestamp_s=ts_s, clip_fight_prob=clip_prob)
-        payload = build_payload(cfg["device_id"], cfg["stream_id"], w, h, dets, alarm, int(time.time() * 1000))
+    def step(frame_rgb, ts_s: float, reset: bool, behind: bool = False):
+        nonlocal mqtt_error_logged
+        if reset:
+            pipeline.reset()
+        result = pipeline.process(frame_rgb, ts_s, behind)
+        if result is None:
+            return None
+        payload, dets, clip_prob = result
         if publisher is not None:
             try:
                 publisher.maybe_publish(payload, time.monotonic())
-                state["mqtt_error_logged"] = False
+                mqtt_error_logged = False
             except Exception as exc:
-                if not state["mqtt_error_logged"]:
+                if not mqtt_error_logged:
                     print(f"[mqtt] publish error ({exc})", flush=True)
-                    state["mqtt_error_logged"] = True
+                    mqtt_error_logged = True
         boxes = [OverlayBox(d.label, d.confidence, d.x1, d.y1, d.x2, d.y2) for d in dets]
         extra = {
             "clip_prob": 0.0 if clip_prob is None else round(clip_prob, 4),
-            "overlay_tag": None if clip_prob is None else f"8F Fight Prob: {clip_prob:.2f}",
+            "overlay_tag": None if clip_prob is None else f"Fight Prob: {clip_prob:.2f}",
         }
         return payload, boxes, extra
 
@@ -257,7 +180,6 @@ def main() -> None:
     ap.add_argument("--host", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8081)
     ap.add_argument("--mqtt", default=None)
-    ap.add_argument("--fps", type=float, default=5.0)
     args = ap.parse_args()
 
     cfg = yaml.safe_load(Path(args.board).read_text(encoding="utf-8"))
@@ -269,8 +191,8 @@ def main() -> None:
     cfg["clip_model_path"] = _resolve_model_path(cfg.get("clip_model_path"), "CLIP_MODEL_PATH", "clip")
     backend_name = args.backend or cfg["backend"]
 
-    detector = _make_detector(backend_name, cfg)
-    clip_clf = _make_clip_classifier(
+    detector = make_detector(backend_name, cfg)
+    clip_clf = make_clip_classifier(
         backend_name,
         cfg.get("clip_model_path"),
         core_mask=cfg.get("npu_core_mask"),
@@ -284,7 +206,8 @@ def main() -> None:
     except Exception as exc:
         print(f"[mqtt] disabled ({exc})", flush=True)
 
-    step = _build_step_fn(cfg, detector, clip_clf, publisher=publisher)
+    step = _build_step_fn(ViolencePipeline(cfg, detector, clip_clf), publisher=publisher)
+    interval_s = clip_clf.spec.interval_s if clip_clf is not None else DEFAULT_INTERVAL_S
 
     sources = _resolve_sources(args.source)
     if sources:
@@ -296,12 +219,11 @@ def main() -> None:
     run_showcase(
         manifest=manifest,
         sources=sources,
-        frame_iter_fn=iter_frames,
+        frame_iter_fn=lambda source: iter_samples(source, interval_s),
         step_fn=step,
         backend_label=f"{backend_name.upper()} · 2-Stage",
         host=args.host,
         port=args.port,
-        fps=args.fps,
         on_rtsp_update=_save_persisted_rtsp,
     )
 

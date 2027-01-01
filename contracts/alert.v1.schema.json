@@ -8,8 +8,12 @@
     "device_id": { "type": "string", "minLength": 1 },
     "stream_id": { "type": "string", "minLength": 1 },
     "timestamp": { "type": "integer", "minimum": 0 },
-    "frame_width": { "type": "integer", "minimum": 1 },
-    "frame_height": { "type": "integer", "minimum": 1 },
+    "frame_width": { "type": "integer", "minimum": 0 },
+    "frame_height": { "type": "integer", "minimum": 0 },
+    "video_status": {
+      "enum": ["ok", "lost", "blank"],
+      "description": "lost: no frames arrive; blank: black or single-color picture. Unless ok, alarm.active=false means unknown, not normal. frame_width/height are 0 until the first picture."
+    },
     "alarm": {
       "type": "object",
       "required": ["active", "person_count", "fight_count", "close_interaction", "max_confidence", "consecutive_hits"],

@@ -18,6 +18,11 @@ RUN pip install --no-cache-dir \
     "paho-mqtt>=2.0" \
     "rknn-toolkit-lite2>=2.3"
 
+# Live video reader (retail_core.native) from the shared vision base; same commit as pyproject.toml.
+# --no-deps: that module needs only numpy and OpenCV.
+RUN pip install --no-cache-dir --no-deps \
+    https://github.com/Seeed-Solution/retail-vision/archive/a96883d982d05d5a76e12ee401ca8c64433e9270.tar.gz
+
 WORKDIR /app
 COPY violence_core ./violence_core
 COPY backends ./backends

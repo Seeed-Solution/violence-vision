@@ -36,9 +36,9 @@ class DetectionBox:
 class ViolenceState:
     """Debounced violence alarm state over a sliding window."""
 
-    active: bool
-    person_count: int
-    fight_count: int
-    close_interaction: bool
-    max_confidence: float
-    consecutive_hits: int
+    active: bool = False
+    person_count: int = 0
+    fight_count: int = 0
+    close_interaction: bool = False
+    max_confidence: float = 0.0
+    consecutive_hits: int = 0

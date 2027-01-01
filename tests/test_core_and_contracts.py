@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
-from backends.clip_preprocess import softmax_fight_prob, stack_clip_frames
+from backends.clip_preprocess import softmax_fight_prob
 from backends.trt_yolo import read_plan
 from backends.yolo_decode import decode_yolo_head
 from contracts.validate_payload import check as check_contract
@@ -88,22 +89,16 @@ def test_yolo_head_decode_and_read_plan(tmp_path):
     assert parsed["imgsz"] == [640, 640]
 
 
-def test_clip_preprocess_and_clip_prob_gating():
-    frames = [np.full((120, 160, 3), 128, dtype=np.uint8) for _ in range(8)]
-    blob = stack_clip_frames(frames, size=224, crop_xyxy=(20, 20, 100, 100))
-    assert blob.shape == (1, 24, 224, 224)
-    assert blob.dtype == np.float32
-    assert 0.49 <= float(blob.mean()) <= 0.51
-
+def test_clip_probability_threshold_and_debounce():
     assert softmax_fight_prob(np.array([[0.0, 2.0]], dtype=np.float32)) > 0.85
     assert softmax_fight_prob(np.array([[2.0, 0.0]], dtype=np.float32)) < 0.15
+    with pytest.raises(ValueError):
+        softmax_fight_prob(np.zeros((1, 3), dtype=np.float32))
 
-    anz = ViolenceAnalyzer(window_size=3, min_hits=2, min_fight_confidence=0.6, require_close_interaction=True)
+    anz = ViolenceAnalyzer(window_size=3, min_hits=2, min_fight_confidence=0.6)
     p1 = DetectionBox(0, "person", 0.9, 100, 100, 180, 300)
     p2 = DetectionBox(0, "person", 0.9, 150, 100, 230, 300)
-    # High clip probability but only 1 person -> suppressed
-    assert anz.update([p1], 1280, 0.0, clip_fight_prob=0.95).active is False
-    # 2 close persons + high clip probability -> activates on 2nd hit
+    assert anz.update([p1, p2], 1280, 0.0, clip_fight_prob=0.5).active is False
     assert anz.update([p1, p2], 1280, 0.2, clip_fight_prob=0.95).active is False
     st = anz.update([p1, p2], 1280, 0.4, clip_fight_prob=0.95)
     assert st.active is True

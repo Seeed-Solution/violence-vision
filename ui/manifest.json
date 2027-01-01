@@ -3,7 +3,7 @@
     "zh": "公共场所与车厢暴力打斗监测面板",
     "en": "Public & Transit Violence Detection Monitor"
   },
-  "subtitle": "vision-app-base · violence.alert/1 (YOLO11n + 8-Frame Clip)",
+  "subtitle": "vision-app-base · violence.alert/1 (YOLO11n + Clip Classifier)",
   "colors": {
     "person": "#8fc31f",
     "fight": "#ff4d4f"
@@ -19,7 +19,7 @@
   },
   "kpis": [
     { "path": "payload.alarm.person_count", "label": { "zh": "画面人数", "en": "Persons Detected" }, "format": "int" },
-    { "path": "clip_prob", "label": { "zh": "8帧冲突概率", "en": "8-Frame Fight Prob" }, "format": "float2" },
+    { "path": "clip_prob", "label": { "zh": "冲突概率", "en": "Fight Prob" }, "format": "float2" },
     { "path": "payload.alarm.close_interaction", "label": { "zh": "近距离交互", "en": "Close Interaction" }, "format": "bool" },
     { "path": "payload.alarm.consecutive_hits", "label": { "zh": "连续命中帧", "en": "Consecutive Hits" }, "format": "int" }
   ]

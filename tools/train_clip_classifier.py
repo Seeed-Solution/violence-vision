@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Train 8-frame stacked 2D MobileNetV3-Small classifier on Bus Violence + RWF-2000 video labels.
+"""Train the stacked-frame MobileNetV3-Small classifier on Bus Violence + RWF-2000 video labels.
 
-Pre-extracts and caches 8-frame `(8, 224, 224, 3)` uint8 tensors once using parallel workers,
-so every training epoch runs purely from cached tensors without repeated video decoding.
+Frames are sampled and scaled by the same functions the deployed pipeline uses, as described by
+the model settings file (`--spec`), and cached once as `(N, S, S, 3)` uint8 per video.
 """
 from __future__ import annotations
 
@@ -11,66 +11,39 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import hashlib
 from pathlib import Path
 import random
+import shutil
+import sys
 
-import cv2
 import numpy as np
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, Dataset
 import torchvision.models as models
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-def _sample_8_frames_uint8(video_path: Path, size: int = 224) -> np.ndarray | None:
-    cap = cv2.VideoCapture(str(video_path))
-    if not cap.isOpened():
-        return None
-    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-    sampled: list[np.ndarray] = []
-    if total >= 8:
-        indices = np.linspace(0, total - 1, 8, dtype=int)
-        for target in indices:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, int(target))
-            ok, bgr = cap.read()
-            if ok:
-                rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
-                sampled.append(cv2.resize(rgb, (size, size), interpolation=cv2.INTER_LINEAR))
-            elif sampled:
-                sampled.append(sampled[-1].copy())
-    else:
-        frames_all = []
-        while True:
-            ok, bgr = cap.read()
-            if not ok:
-                break
-            frames_all.append(bgr)
-        if frames_all:
-            for i in np.linspace(0, len(frames_all) - 1, 8, dtype=int):
-                rgb = cv2.cvtColor(frames_all[i], cv2.COLOR_BGR2RGB)
-                sampled.append(cv2.resize(rgb, (size, size), interpolation=cv2.INTER_LINEAR))
-    cap.release()
-    if not sampled:
-        return None
-    while len(sampled) < 8:
-        sampled.append(sampled[-1].copy())
-    return np.stack(sampled[:8], axis=0).astype(np.uint8)  # (8, H, W, 3)
+from backends.clip_preprocess import clip_to_nchw_f32, sample_video
+from violence_core.model_spec import ClipModelSpec, load_spec, spec_path_for
 
 
-def _cache_one(args: tuple[str, int, str, int]) -> tuple[str, int] | None:
-    video_str, label, cache_dir_str, size = args
-    vp = Path(video_str)
-    key = hashlib.md5(video_str.encode("utf-8")).hexdigest()
+def _cache_one(args: tuple[str, int, str, ClipModelSpec]) -> tuple[str, int] | None:
+    video_str, label, cache_dir_str, spec = args
+    key = hashlib.md5(f"{video_str}|{spec}".encode("utf-8")).hexdigest()
     out_npy = Path(cache_dir_str) / f"{key}.npy"
     if not out_npy.exists():
-        arr = _sample_8_frames_uint8(vp, size=size)
-        if arr is None:
+        frames = sample_video(video_str, spec)
+        if len(frames) < spec.frames:
             return None
-        np.save(out_npy, arr)
+        np.save(out_npy, frames)
     return str(out_npy), label
 
 
 class CachedClipDataset(Dataset):
-    def __init__(self, items: list[tuple[str, int]], train: bool = False) -> None:
+    """`spec.frames` consecutive samples per video: a random window in training, the last one otherwise."""
+
+    def __init__(self, items: list[tuple[str, int]], spec: ClipModelSpec, train: bool = False) -> None:
         self.items = items
+        self.spec = spec
         self.train = train
 
     def __len__(self) -> int:
@@ -78,19 +51,20 @@ class CachedClipDataset(Dataset):
 
     def __getitem__(self, idx: int):
         npy_path, label = self.items[idx]
-        arr = np.load(npy_path)  # (8, H, W, 3) uint8
+        frames = np.load(npy_path, mmap_mode="r")  # (N, S, S, 3) uint8, interval_s apart
+        last = len(frames) - self.spec.frames
+        start = random.randint(0, last) if self.train else last
+        clip = np.array(frames[start : start + self.spec.frames])
         if self.train and random.random() < 0.5:
-            arr = arr[:, :, ::-1, :]
-        # (8, H, W, 3) -> (24, H, W) float32 [0, 1]
-        blob = np.transpose(arr.astype(np.float32) / 255.0, (0, 3, 1, 2)).reshape(-1, arr.shape[1], arr.shape[2])
-        return torch.from_numpy(np.ascontiguousarray(blob)), torch.tensor(label, dtype=torch.long)
+            clip = clip[:, :, ::-1, :]
+        return torch.from_numpy(clip_to_nchw_f32(clip, self.spec)[0]), torch.tensor(label, dtype=torch.long)
 
 
-def build_model(num_classes: int = 2) -> nn.Module:
+def build_model(frames: int, num_classes: int = 2) -> nn.Module:
     m = models.mobilenet_v3_small(weights=models.MobileNet_V3_Small_Weights.DEFAULT)
     old_conv = m.features[0][0]
     new_conv = nn.Conv2d(
-        24,
+        frames * 3,
         old_conv.out_channels,
         kernel_size=old_conv.kernel_size,
         stride=old_conv.stride,
@@ -98,7 +72,7 @@ def build_model(num_classes: int = 2) -> nn.Module:
         bias=False,
     )
     with torch.no_grad():
-        new_conv.weight.copy_(old_conv.weight.repeat(1, 8, 1, 1) / 8.0)
+        new_conv.weight.copy_(old_conv.weight.repeat(1, frames, 1, 1) / frames)
     m.features[0][0] = new_conv
     m.classifier[3] = nn.Linear(m.classifier[3].in_features, num_classes)
     return m
@@ -119,6 +93,7 @@ def collect_clips(raw_dir: Path) -> list[tuple[Path, int]]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw-dir", default="data/raw")
+    ap.add_argument("--spec", default="model_specs/violence_clip_mbv3.json", help="Model settings file")
     ap.add_argument("--cache-dir", default="data/clip_cache")
     ap.add_argument("--out-dir", default="models")
     ap.add_argument("--epochs", type=int, default=20)
@@ -127,15 +102,16 @@ def main() -> None:
     ap.add_argument("--val-ratio", type=float, default=0.2)
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args()
+    spec = load_spec(args.spec)
 
     clips = collect_clips(Path(args.raw_dir))
     cache_dir = Path(args.cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Pre-extracting 8 frames for {len(clips)} clips...", flush=True)
+    print(f"Sampling {len(clips)} clips every {spec.interval_s} s...", flush=True)
 
     train_items: list[tuple[str, int]] = []
     val_items: list[tuple[str, int]] = []
-    tasks = [(str(p), lbl, str(cache_dir), 224) for p, lbl in clips]
+    tasks = [(str(p), lbl, str(cache_dir), spec) for p, lbl in clips]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         futures = {pool.submit(_cache_one, t): t[0] for t in tasks}
         done = 0
@@ -151,13 +127,13 @@ def main() -> None:
 
     print(f"Clips ready: train={len(train_items)} val={len(val_items)}", flush=True)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = build_model().to(device)
+    model = build_model(spec.frames).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=args.epochs)
     loss_fn = nn.CrossEntropyLoss()
 
-    train_dl = DataLoader(CachedClipDataset(train_items, train=True), batch_size=args.batch, shuffle=True, num_workers=2)
-    val_dl = DataLoader(CachedClipDataset(val_items, train=False), batch_size=args.batch, shuffle=False, num_workers=2)
+    train_dl = DataLoader(CachedClipDataset(train_items, spec, train=True), batch_size=args.batch, shuffle=True, num_workers=2)
+    val_dl = DataLoader(CachedClipDataset(val_items, spec), batch_size=args.batch, shuffle=False, num_workers=2)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -191,7 +167,7 @@ def main() -> None:
     model.load_state_dict(torch.load(best_pt, map_location="cpu"))
     model.eval().cpu()
     onnx_path = out_dir / "violence_clip_mbv3.onnx"
-    dummy = torch.randn(1, 24, 224, 224)
+    dummy = torch.randn(1, spec.frames * 3, spec.size, spec.size)
     torch.onnx.export(
         model,
         dummy,
@@ -201,6 +177,7 @@ def main() -> None:
         output_names=["logits"],
         dynamo=False,
     )
+    shutil.copyfile(args.spec, spec_path_for(onnx_path))
     print(f"CLIP_DONE best_acc={best_acc:.4f} onnx={onnx_path}", flush=True)
 
 

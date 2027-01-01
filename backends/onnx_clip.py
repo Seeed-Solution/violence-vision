@@ -1,31 +1,25 @@
-"""ONNX Runtime backend for 8-frame temporal violence classifier."""
+"""ONNX Runtime backend for the temporal violence classifier."""
 from __future__ import annotations
-
-from collections.abc import Sequence
 
 import numpy as np
 
-from .clip_preprocess import ClipFrameBuffer, softmax_fight_prob, stack_clip_frames
+from violence_core.model_spec import ClipModelSpec
+
+from .clip_preprocess import clip_to_nchw_f32, softmax_fight_prob
 
 
 class OnnxClipClassifier:
-    """Predict fight probability from 8 RGB frames `(1, 24, 224, 224)`."""
+    """Predict fight probability from a `(T, S, S, 3)` uint8 clip of prepared frames."""
 
-    def __init__(self, model_path: str, input_size: int = 224) -> None:
+    def __init__(self, model_path: str, spec: ClipModelSpec, threads: int = 0) -> None:
         import onnxruntime as ort
 
-        self.session = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
+        self.spec = spec
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = threads  # 0: all cores
+        self.session = ort.InferenceSession(model_path, options, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
-        self.input_size = input_size
 
-    def predict_prob(
-        self,
-        frames_rgb: ClipFrameBuffer | Sequence[np.ndarray],
-        crop_xyxy: tuple[float, float, float, float] | None = None,
-    ) -> float:
-        if isinstance(frames_rgb, ClipFrameBuffer):
-            blob = frames_rgb.stack_nchw_f32(crop_xyxy=crop_xyxy, size=self.input_size)
-        else:
-            blob = stack_clip_frames(frames_rgb, size=self.input_size, crop_xyxy=crop_xyxy)
-        out = self.session.run(None, {self.input_name: blob})[0]
+    def predict_prob(self, clip: np.ndarray) -> float:
+        out = self.session.run(None, {self.input_name: clip_to_nchw_f32(clip, self.spec)})[0]
         return softmax_fight_prob(out)

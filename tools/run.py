@@ -12,58 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import yaml
 
-from backends.clip_preprocess import ClipFrameBuffer
-from backends.sources import iter_frames
-from violence_core import BatchPublisher, ViolenceAnalyzer, build_payload, has_close_interaction
-
-
-def _make_detector(backend_name: str, cfg: dict):
-    model_path = cfg["model_path"]
-    input_size = int(cfg.get("input_size", 640))
-    conf = float(cfg.get("conf_threshold", 0.35))
-    nms = float(cfg.get("nms_threshold", 0.45))
-
-    if backend_name == "onnx":
-        from backends.onnx_yolo import OnnxYoloDetector
-
-        return OnnxYoloDetector(model_path, input_size=input_size, conf_threshold=conf, nms_threshold=nms)
-    if backend_name == "rknn":
-        from backends.rknn_yolo import RknnYoloDetector
-
-        return RknnYoloDetector(
-            model_path,
-            input_size=input_size,
-            conf_threshold=conf,
-            nms_threshold=nms,
-            core_mask=cfg.get("npu_core_mask"),
-        )
-    if backend_name == "tensorrt":
-        from backends.trt_yolo import TrtYoloDetector
-
-        return TrtYoloDetector(model_path, input_size=input_size, conf_threshold=conf, nms_threshold=nms)
-    raise ValueError(f"Unsupported backend: {backend_name}")
-
-
-def _make_clip_classifier(
-    backend_name: str,
-    clip_model_path: str | None,
-    core_mask: int | str | None = None,
-):
-    if not clip_model_path or not os.path.exists(clip_model_path):
-        return None
-    if backend_name == "onnx":
-        from backends.onnx_clip import OnnxClipClassifier
-
-        return OnnxClipClassifier(clip_model_path)
-    if backend_name == "rknn":
-        from backends.rknn_clip import RknnClipClassifier
-
-        return RknnClipClassifier(clip_model_path, core_mask=core_mask)
-    if backend_name == "tensorrt":
-        from backends.trt_clip import TrtClipClassifier
-
-        return TrtClipClassifier(clip_model_path)
-    return None
+from backends.pipeline import DEFAULT_INTERVAL_S, ViolencePipeline, make_clip_classifier, make_detector
+from backends.sources import iter_file_samples, iter_samples
+from violence_core import BatchPublisher
 
 
 def main() -> None:
@@ -85,22 +36,10 @@ def main() -> None:
         cfg["clip_model_path"] = args.clip_model
     backend_name = args.backend or cfg["backend"]
 
-    detector = _make_detector(backend_name, cfg)
-    clip_clf = _make_clip_classifier(
-        backend_name,
-        cfg.get("clip_model_path"),
-        core_mask=cfg.get("npu_core_mask"),
-    )
-    anz_cfg = cfg.get("analyzer", {})
-    analyzer = ViolenceAnalyzer(
-        window_size=int(anz_cfg.get("window_size", 10)),
-        min_hits=int(anz_cfg.get("min_hits", 6)),
-        min_fight_confidence=float(anz_cfg.get("min_fight_confidence", 0.40)),
-        min_person_confidence=float(anz_cfg.get("min_person_confidence", 0.35)),
-        max_dist_pct=float(anz_cfg.get("max_dist_pct", 18.0)),
-        require_close_interaction=bool(anz_cfg.get("require_close_interaction", True)),
-        cooldown_s=float(anz_cfg.get("cooldown_s", 5.0)),
-    )
+    detector = make_detector(backend_name, cfg)
+    clip_clf = make_clip_classifier(backend_name, cfg.get("clip_model_path"), core_mask=cfg.get("npu_core_mask"))
+    pipeline = ViolencePipeline(cfg, detector, clip_clf)
+    interval_s = clip_clf.spec.interval_s if clip_clf is not None else DEFAULT_INTERVAL_S
     mqtt_cfg = cfg.get("mqtt", {})
     mqtt_host = args.mqtt or os.environ.get("MQTT_HOST", "").strip() or None
     publisher = BatchPublisher(
@@ -111,34 +50,17 @@ def main() -> None:
         client_id=f"violence-{cfg['device_id']}",
     )
 
-    frame_buf = ClipFrameBuffer(maxlen=8, size=clip_clf.input_size if clip_clf is not None else 224)
+    live = args.source.lower().startswith(("rtsp://", "rtsps://"))
+    samples = iter_samples(args.source, interval_s) if live else iter_file_samples(args.source, interval_s)
     os.makedirs(args.out, exist_ok=True)
-    jsonl_path = os.path.join(args.out, "payloads.jsonl")
-    with open(jsonl_path, "w", encoding="utf-8") as out_f:
-        for frame_rgb, ts_s in iter_frames(args.source):
-            h, w = frame_rgb.shape[:2]
-            if clip_clf is not None:
-                frame_buf.push(frame_rgb)
-            dets = detector.detect(frame_rgb)
-            clip_prob = None
-            if clip_clf is not None and frame_buf.ready:
-                persons = [d for d in dets if d.label == "person"]
-                if has_close_interaction(persons, frame_width=w, max_dist_pct=analyzer.max_dist_pct):
-                    ux1 = min(p.x1 for p in persons)
-                    uy1 = min(p.y1 for p in persons)
-                    ux2 = max(p.x2 for p in persons)
-                    uy2 = max(p.y2 for p in persons)
-                    clip_prob = clip_clf.predict_prob(frame_buf, crop_xyxy=(ux1, uy1, ux2, uy2))
-            alarm = analyzer.update(dets, frame_width=w, timestamp_s=ts_s, clip_fight_prob=clip_prob)
-            payload = build_payload(
-                device_id=cfg["device_id"],
-                stream_id=cfg["stream_id"],
-                frame_width=w,
-                frame_height=h,
-                detections=dets,
-                alarm=alarm,
-                timestamp_ms=int(ts_s * 1000),
-            )
+    with open(os.path.join(args.out, "payloads.jsonl"), "w", encoding="utf-8") as out_f:
+        for frame_rgb, ts_s, behind in samples:
+            result = pipeline.process(frame_rgb, ts_s, behind)
+            if result is None:
+                continue
+            payload = result[0]
+            if not live:
+                payload["timestamp"] = int(ts_s * 1000)
             if publisher.maybe_publish(payload, ts_s):
                 out_f.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
