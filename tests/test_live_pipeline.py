@@ -111,8 +111,11 @@ def test_blank_detection(scene):
     noise = np.random.default_rng(0).integers(0, 8, (360, 640, 3), np.uint8)
     assert is_blank(noise)
     assert is_blank(np.full((360, 640, 3), 128, np.uint8))
+    dated = noise.copy()
+    dated[8:24, 8:200] = 255  # date overlay on a black picture
+    assert is_blank(dated)
     assert not is_blank(scene(0))
-    assert not is_blank(scene(0) // 4)  # dim but visible
+    assert not is_blank(scene(0) // 10)  # a night scene: dark but visible
 
 
 @pytest.mark.parametrize("bad,status", [(None, "lost"), (np.zeros((360, 640, 3), np.uint8), "blank")])

@@ -74,9 +74,12 @@ def make_analyzer(cfg: dict[str, Any], spec=None) -> ViolenceAnalyzer:
 
 
 def is_blank(frame_rgb: np.ndarray) -> bool:
-    """True for a black or single-color picture: covered lens, dead sensor, signal-loss screen."""
-    luma = frame_rgb[::8, ::8].mean(axis=2)
-    return bool(np.percentile(luma, 99) < 20 or luma.std() < 2)
+    """True for a black or single-color picture: covered lens, dead sensor, signal-loss screen.
+
+    Percentiles ignore a date or camera name drawn on top; a dark but visible scene has more range.
+    """
+    low, high = np.percentile(frame_rgb[::8, ::8].mean(axis=2), (5, 95))
+    return bool(high - low < 6)
 
 
 class ViolencePipeline:
