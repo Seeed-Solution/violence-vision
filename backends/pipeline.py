@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 
 from violence_core import DetectionBox, ViolenceAnalyzer, ViolenceState, build_payload, has_close_interaction
-from violence_core.model_spec import load_spec_for
+from violence_core.model_spec import load_spec_for, spec_path_for
 
 from .clip_preprocess import ClipBuffer
 
@@ -39,7 +39,10 @@ def make_detector(backend_name: str, cfg: dict[str, Any]):
 
 
 def make_clip_classifier(backend_name: str, clip_path: str | None, core_mask: int | str | None = None):
-    """Load the clip model and its settings file; a configured model that is missing is an error."""
+    """Load the clip model after its settings file, and run it once on an empty clip.
+
+    A missing model, a bad settings file, or settings that do not fit the model stop the start.
+    """
     if not clip_path:
         return None
     p = Path(clip_path)
@@ -50,16 +53,25 @@ def make_clip_classifier(backend_name: str, clip_path: str | None, core_mask: in
     if backend_name == "onnx":
         from .onnx_clip import OnnxClipClassifier
 
-        return OnnxClipClassifier(clip_path, spec)
-    if backend_name == "rknn":
+        clf = OnnxClipClassifier(clip_path, spec)
+    elif backend_name == "rknn":
         from .rknn_clip import RknnClipClassifier
 
-        return RknnClipClassifier(clip_path, spec, core_mask=core_mask)
-    if backend_name == "tensorrt":
+        clf = RknnClipClassifier(clip_path, spec, core_mask=core_mask)
+    elif backend_name == "tensorrt":
         from .trt_clip import TrtClipClassifier
 
-        return TrtClipClassifier(clip_path, spec)
-    raise ValueError(f"Unsupported backend: {backend_name}")
+        clf = TrtClipClassifier(clip_path, spec)
+    else:
+        raise ValueError(f"Unsupported backend: {backend_name}")
+
+    try:
+        prob = clf.predict_prob(np.zeros((spec.frames, spec.size, spec.size, 3), np.uint8))
+    except Exception as exc:
+        raise RuntimeError(f"{clip_path} does not accept the input described in {spec_path_for(clip_path)}: {exc}") from exc
+    if not np.isfinite(prob):
+        raise RuntimeError(f"{clip_path} returned {prob} for an empty clip")
+    return clf
 
 
 def make_analyzer(cfg: dict[str, Any], spec=None) -> ViolenceAnalyzer:

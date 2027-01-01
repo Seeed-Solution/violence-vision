@@ -191,12 +191,13 @@ def main() -> None:
     cfg["clip_model_path"] = _resolve_model_path(cfg.get("clip_model_path"), "CLIP_MODEL_PATH", "clip")
     backend_name = args.backend or cfg["backend"]
 
-    detector = make_detector(backend_name, cfg)
+    # Clip model first: its settings are checked before the detector loads or builds an engine.
     clip_clf = make_clip_classifier(
         backend_name,
         cfg.get("clip_model_path"),
         core_mask=cfg.get("npu_core_mask"),
     )
+    detector = make_detector(backend_name, cfg)
 
     publisher = None
     try:

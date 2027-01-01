@@ -89,6 +89,9 @@ def test_every_format_of_a_model_uses_one_settings_file(tmp_path):
         ("input", "view", "person_crop"),
         ("input", "resize", "nearest"),
         ("input", "interval_s", 0),
+        ("input", "interval_s", float("inf")),
+        ("input", "interval_s", float("nan")),
+        ("input", "mean", [0, 0, float("nan")]),
         ("input", "frames", 8.0),
         ("input", "typo", 1),
         ("decision", "min_hits", 11),
@@ -100,6 +103,14 @@ def test_unsupported_settings_fail_at_load(tmp_path, section, key, value):
     data[section][key] = value
     path = tmp_path / "m.json"
     path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="m.json"):
+        load_spec(path)
+
+
+@pytest.mark.parametrize("text", ["", '{"schema": "violence.clip-', "[]", '{"schema": "violence.clip-model/1"}'])
+def test_broken_settings_file_is_named_in_the_error(tmp_path, text):
+    path = tmp_path / "m.json"
+    path.write_text(text)
     with pytest.raises(ValueError, match="m.json"):
         load_spec(path)
 

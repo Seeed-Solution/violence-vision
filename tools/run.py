@@ -36,8 +36,8 @@ def main() -> None:
         cfg["clip_model_path"] = args.clip_model
     backend_name = args.backend or cfg["backend"]
 
-    detector = make_detector(backend_name, cfg)
     clip_clf = make_clip_classifier(backend_name, cfg.get("clip_model_path"), core_mask=cfg.get("npu_core_mask"))
+    detector = make_detector(backend_name, cfg)
     pipeline = ViolencePipeline(cfg, detector, clip_clf)
     interval_s = clip_clf.spec.interval_s if clip_clf is not None else DEFAULT_INTERVAL_S
     mqtt_cfg = cfg.get("mqtt", {})

@@ -17,8 +17,10 @@ class RknnClipClassifier:
         self.rknn = init_rknn_runtime(model_path, core_mask=core_mask)
 
     def predict_prob(self, clip: np.ndarray) -> float:
-        out = self.rknn.inference(inputs=[clip_to_nhwc_u8(clip, self.spec)], data_format="nhwc")[0]
-        return softmax_fight_prob(out)
+        out = self.rknn.inference(inputs=[clip_to_nhwc_u8(clip, self.spec)], data_format="nhwc")
+        if out is None:  # RKNNLite logs the reason, for example a wrong input size
+            raise RuntimeError("RKNN inference failed")
+        return softmax_fight_prob(out[0])
 
     def close(self) -> None:
         self.rknn.release()

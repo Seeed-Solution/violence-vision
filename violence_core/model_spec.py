@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import re
 
@@ -40,7 +41,9 @@ class ClipModelSpec:
                 raise ValueError(f"{name} must be a positive integer, got {value!r}")
         if self.min_hits > self.window_size:
             raise ValueError("min_hits must not exceed window_size")
-        if not self.interval_s > 0:
+        if not all(map(math.isfinite, (self.interval_s, *self.mean, *self.std))):
+            raise ValueError("interval_s, mean and std must be finite numbers")
+        if self.interval_s <= 0:
             raise ValueError("interval_s must be positive")
         if not 0 < self.min_fight_confidence <= 1:
             raise ValueError("min_fight_confidence must be in (0, 1]")
@@ -58,13 +61,15 @@ class ClipModelSpec:
 
 
 def load_spec(path: str | Path) -> ClipModelSpec:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    if data.get("schema") != SCHEMA:
-        raise ValueError(f"{path}: schema must be {SCHEMA!r}, got {data.get('schema')!r}")
-    fields = {**data["input"], **data["decision"]}
     try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        if data.get("schema") != SCHEMA:
+            raise ValueError(f"schema must be {SCHEMA!r}, got {data.get('schema')!r}")
+        fields = {**data["input"], **data["decision"]}
         return ClipModelSpec(**{**fields, "mean": tuple(fields["mean"]), "std": tuple(fields["std"])})
-    except (KeyError, TypeError, ValueError) as exc:
+    except KeyError as exc:
+        raise ValueError(f"{path}: {exc} is missing") from exc
+    except (AttributeError, TypeError, ValueError) as exc:
         raise ValueError(f"{path}: {exc}") from exc
 
 

@@ -46,7 +46,7 @@ python3 ui/server.py \
 
 ## Clip Model Settings
 
-Every clip model has one settings file next to its weights, shared by all formats: `violence_clip_mbv3.json` describes `violence_clip_mbv3.onnx`, `.engine`, `.rk3576.rknn` and `.rk3588.rknn`. Training, RKNN export, evaluation and all three boards read it, so a new model is installed by copying its weights and its `.json`, without code changes. The service does not start when the file is missing or asks for something unsupported.
+Every clip model has one settings file next to its weights, shared by all formats: `violence_clip_mbv3.json` describes `violence_clip_mbv3.onnx`, `.engine`, `.rk3576.rknn` and `.rk3588.rknn`. Training, RKNN export, evaluation and all three boards read it, so a new model is installed by copying its weights and its `.json`, without code changes. The service checks the file first and does not start when it is missing, broken or asks for something unsupported, or when the model rejects an empty clip of the described size. A wrong `mean` or `std` cannot be detected; compare the sha256 of the file after copying it.
 
 | Key | Meaning |
 |---|---|

@@ -300,6 +300,8 @@ def test_rknn_yolo_and_clip_logging_config_passthrough_and_independent_nhwc_u8(t
         expected_nhwc[0, :, :, i * 3 + 2] = b
 
     expected_prob = math.exp(2.4) / (math.exp(0.1) + math.exp(2.4))
+    assert len(ui_clip.rknn.inference_calls) == 1  # the check at start
+    ui_clip.rknn.inference_calls.clear()
     clip = np.stack([prepare_frame(f, spec) for f in frames])
     np.testing.assert_allclose(ui_clip.predict_prob(clip), expected_prob, atol=1e-6)
 
