@@ -2,9 +2,9 @@
   "schema_version": 1,
   "checker_repo": "suharvest/sensecraft-solutions",
   "checker_path": "skills/extend-vision-solution/scripts/check_solution_repo.py",
-  "checker_commit_sha": "fbe397aa62f58d5f567002b8b683c1f99f0308b2",
-  "checker_commit_note": "Upstream merged suharvest/sensecraft-solutions#374 (PR-A) commit SHA.",
-  "checker_sha256": "5b07248f444a25b63a0f8eac61cf64dea6e48e9acc5dd7cafbdcdd71de9bc32d",
+  "checker_commit_sha": "6b0a55f8900417d6aeb6e9040eb5e45d21e81eae",
+  "checker_commit_note": "Upstream merged suharvest/sensecraft-solutions#410 (SS-2) commit SHA.",
+  "checker_sha256": "79899fe7d5a33017dc26a618d1e5673add2481fa3eec263381d7f49d62fa2519",
   "scope": "code-only",
   "python_version": "3.11",
   "runtime_dependencies": [
