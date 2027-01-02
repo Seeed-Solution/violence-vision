@@ -30,6 +30,7 @@ class ClipModelSpec:
     min_fight_confidence: float
     window_size: int
     min_hits: int
+    require_close_interaction: bool | None = None  # None: the board config decides
 
     def __post_init__(self) -> None:
         for name, allowed in _CHOICES.items():
@@ -51,13 +52,16 @@ class ClipModelSpec:
             raise ValueError("mean and std need three values, std above zero")
 
     @property
-    def decision(self) -> dict[str, float | int]:
+    def decision(self) -> dict[str, float | int | bool]:
         """The `ViolenceAnalyzer` arguments owned by the model."""
-        return {
+        owned = {
             "min_fight_confidence": self.min_fight_confidence,
             "window_size": self.window_size,
             "min_hits": self.min_hits,
         }
+        if self.require_close_interaction is not None:
+            owned["require_close_interaction"] = self.require_close_interaction
+        return owned
 
 
 def load_spec(path: str | Path) -> ClipModelSpec:
@@ -66,6 +70,9 @@ def load_spec(path: str | Path) -> ClipModelSpec:
         if data.get("schema") != SCHEMA:
             raise ValueError(f"schema must be {SCHEMA!r}, got {data.get('schema')!r}")
         fields = {**data["input"], **data["decision"]}
+        gate = fields.get("require_close_interaction", True)
+        if type(gate) is not bool:
+            raise ValueError(f"require_close_interaction must be true or false, got {gate!r}")
         return ClipModelSpec(**{**fields, "mean": tuple(fields["mean"]), "std": tuple(fields["std"])})
     except KeyError as exc:
         raise ValueError(f"{path}: {exc} is missing") from exc

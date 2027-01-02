@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor
+import contextlib
 import csv
 import hashlib
+import io
 import json
 from pathlib import Path
 import statistics
@@ -64,7 +66,8 @@ def run_video(job: dict) -> dict:
     stat = Path(job["detector"]).stat()
     key = hashlib.md5(f"{job['path']}|{stat.st_size}".encode()).hexdigest()
     detector = CachedDetector(Path(job["cache"]) / f"{key}.json", job["detector"])
-    pipe = ViolencePipeline({"device_id": "eval", "stream_id": "eval", "analyzer": SCENE}, detector, clf)
+    with contextlib.redirect_stdout(io.StringIO()):  # not once per video
+        pipe = ViolencePipeline({"device_id": "eval", "stream_id": "eval", "analyzer": SCENE}, detector, clf)
     times, probs, active, blank = [], [], [], 0
     for frame, ts_s, _behind in iter_file_samples(job["path"], clf.spec.interval_s):
         if ts_s >= job["max_s"]:
@@ -142,6 +145,8 @@ def main() -> None:
 
     with ProcessPoolExecutor(args.workers) as pool:
         videos = list(pool.map(run_video, jobs))
+    gate = load_spec_for(args.clip_model).require_close_interaction
+    print(f"close-interaction gate: {'off' if gate is False else 'on'}")
     result = summarize(videos, [v["active"] for v in videos])
     print(row("model settings", result))
     for v in videos:

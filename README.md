@@ -55,6 +55,7 @@ Every clip model has one settings file next to its weights, shared by all format
 | `input.view` | `full_frame`: the whole picture, as in training |
 | `input.mean`, `input.std` | Normalization on the 0-255 scale; baked into RKNN models by `tools/export_model.py --clip-spec` |
 | `decision.min_fight_confidence`, `window_size`, `min_hits` | Alarm when `min_hits` of the last `window_size` clips reach the threshold |
+| `decision.require_close_interaction` | Optional, `true` or `false`. `true`: the clip model runs only when two people were close to each other in the clip; `false`: it always runs. When left out, `analyzer.require_close_interaction` of the board config applies (default `true`). The log at start names the source |
 
 Model contract: input `(1, frames*3, size, size)` RGB, output logits `[non_fight, fight]`. The same keys in the `analyzer` section of `config.yaml` are ignored; that section keeps the scene settings (`max_dist_pct`, `min_person_confidence`, `require_close_interaction`, `cooldown_s`).
 

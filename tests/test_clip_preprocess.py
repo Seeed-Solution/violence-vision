@@ -95,6 +95,9 @@ def test_every_format_of_a_model_uses_one_settings_file(tmp_path):
         ("input", "frames", 8.0),
         ("input", "typo", 1),
         ("decision", "min_hits", 11),
+        ("decision", "require_close_interaction", "false"),
+        ("decision", "require_close_interaction", 0),
+        ("decision", "require_close_interaction", None),
         ("decision", "min_fight_confidence", 90),
     ],
 )
